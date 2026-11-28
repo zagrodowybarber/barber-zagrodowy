@@ -2,6 +2,7 @@
   const $ = (selector, root = document) => root.querySelector(selector);
   const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
   const STORE_KEY = "barber-admin-local-v1";
+  const HISTORY_CLEANUP_KEY = "barber-admin-history-cleanup-v1";
   const today = startOfDay(new Date());
   const monthStart = new Date(today.getFullYear(), today.getMonth(), 1);
   const monthLimit = new Date(today.getFullYear(), today.getMonth() + 12, 1);
@@ -24,23 +25,17 @@
   function escapeHtml(value) { return String(value ?? "").replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]); }
 
   function sampleData() {
-    const day1 = dateKey(today), day2 = dateKey(addDays(today, 1)), day4 = dateKey(addDays(today, 3)), day6 = dateKey(addDays(today, 5));
+    const day1 = dateKey(today), day2 = dateKey(addDays(today, 1)), day4 = dateKey(addDays(today, 3));
     const events = [
       { id: "demo-a", type: "visit", status: "confirmed", date: day1, start: "10:30", end: "11:10", name: "Jan Testowy", service: "Strzyżenie włosów", createdAt: Date.now() - 12 * 60000 },
       { id: "demo-b", type: "visit", status: "confirmed", date: day1, start: "12:00", end: "12:30", name: "Michał Testowy", service: "Strzyżenie brody", createdAt: Date.now() - 44 * 60000 },
-      { id: "demo-c", type: "visit", status: "pending", date: day2, start: "14:00", end: "15:00", name: "Adam Testowy", service: "Strzyżenie combo", createdAt: Date.now() - 2 * 3600000 },
+      { id: "demo-c", type: "visit", status: "confirmed", date: day2, start: "14:00", end: "15:00", name: "Adam Testowy", service: "Strzyżenie combo", createdAt: Date.now() - 2 * 3600000 },
       { id: "demo-d", type: "visit", status: "confirmed", date: day4, start: "11:00", end: "11:30", name: "Kamil Testowy", service: "Depilacja nosa woskiem", createdAt: Date.now() - 5 * 3600000 },
-      { id: "demo-e", type: "visit", status: "cancelled", date: day6, start: "13:00", end: "14:00", name: "Paweł Testowy", service: "Strzyżenie włosów", createdAt: Date.now() - 26 * 3600000 },
       { id: "demo-f", type: "other", status: "confirmed", date: day4, start: "16:00", end: "17:00", name: "Przerwa", service: "" }
     ];
     return {
       events,
-      activity: [
-        { id: "activity-e", eventId: "demo-e", type: "cancelled", createdAt: Date.now() - 26 * 3600000 },
-        { id: "activity-c", eventId: "demo-c", type: "new", createdAt: Date.now() - 2 * 3600000 },
-        { id: "activity-b", eventId: "demo-b", type: "new", createdAt: Date.now() - 44 * 60000 },
-        { id: "activity-a", eventId: "demo-a", type: "new", createdAt: Date.now() - 12 * 60000 }
-      ],
+      activity: [],
       services: [
         { name: "Strzyżenie włosów", price: 70, duration: 40, active: true },
         { name: "Strzyżenie brody", price: 50, duration: 25, active: true },
@@ -60,7 +55,27 @@
   function readState() {
     try {
       const saved = JSON.parse(localStorage.getItem(STORE_KEY));
-      if (saved && Array.isArray(saved.events) && Array.isArray(saved.services)) return { ...sampleData(), ...saved };
+      let result;
+      if (saved && Array.isArray(saved.events) && Array.isArray(saved.services)) {
+        result = { ...sampleData(), ...saved };
+        const cancelledVisits = new Map(result.events.filter((event) => event.type === "visit" && event.status === "cancelled").map((event) => [event.id, event]));
+        if (cancelledVisits.size) {
+          result.activity = result.activity.flatMap((item) => {
+            const cancelled = cancelledVisits.get(item.eventId);
+            if (!cancelled) return [item];
+            if (item.type !== "cancelled") return [];
+            return [{ ...item, eventId: null, name: item.name || cancelled.name, date: item.date || cancelled.date, start: item.start || cancelled.start, end: item.end || cancelled.end }];
+          });
+        }
+        result.events = result.events.map((event) => event.status === "pending" ? { ...event, status: "confirmed" } : event);
+        result.events = result.events.filter((event) => !(event.type === "visit" && event.status === "cancelled"));
+      } else result = sampleData();
+      if (!localStorage.getItem(HISTORY_CLEANUP_KEY)) {
+        result.activity = [];
+        localStorage.setItem(STORE_KEY, JSON.stringify(result));
+        localStorage.setItem(HISTORY_CLEANUP_KEY, "done");
+      }
+      return result;
     } catch { /* start with a fresh local preview */ }
     return sampleData();
   }
@@ -70,6 +85,7 @@
   let hasSelectedCalendarDate = false;
   let visibleMonth = monthStart;
   let selectedEventId = null;
+  let pendingCancelEventId = null;
   let toastTimer = 0;
   let wheels = new Map();
 
@@ -95,9 +111,7 @@
     $("#page-title").textContent = title;
     $("#crumb-current").textContent = title.toLocaleUpperCase("pl-PL");
     if (page === "calendar") renderCalendar();
-    if (page === "today") renderTodayPage();
-    if (page === "services") renderServices();
-    if (page === "hours") renderHours();
+    if (page === "events") renderClosures();
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
@@ -131,33 +145,12 @@
     return first;
   }
 
-  function renderTodayPage() {
-    const host = $("#today-lessons");
-    host.replaceChildren();
-    const dateLabel = formatDate(today, { weekday: "long", day: "numeric", month: "long" });
-    $("#today-heading").textContent = dateLabel;
-    $("#today-label").textContent = dateLabel;
-    const rows = currentEvents(today);
-    if (!rows.length) {
-      host.innerHTML = '<div class="today-empty"><strong>Brak wizyt na dziś</strong><small>Nowe rezerwacje pojawią się tutaj.</small></div>';
-      return;
-    }
-    rows.forEach((event) => {
-      const row = document.createElement("button");
-      row.type = "button";
-      row.className = `today-lesson${event.status === "cancelled" ? " cancelled" : ""}${event.type === "other" ? " other" : ""}`;
-      row.innerHTML = `<span class="today-lesson-time"><strong>${escapeHtml(event.start)}</strong><small>do ${escapeHtml(event.end)}</small></span><span class="today-lesson-main"><strong>${escapeHtml(event.name)}</strong><small>${escapeHtml(event.service || "Wydarzenie własne")}</small></span><span class="today-lesson-status ${event.status === "cancelled" ? "cancelled" : event.status === "pending" ? "pending" : ""}">${event.status === "cancelled" ? "Anulowana" : event.status === "pending" ? "Do potwierdzenia" : event.type === "other" ? "Wydarzenie" : "Wizyta"}</span>`;
-      row.addEventListener("click", () => openEventFromActivity(event.id));
-      host.append(row);
-    });
-  }
-
-  function activityCopy(item, event) {
-    const name = event?.name || "Usunięte wydarzenie";
-    if (item.type === "new") return { icon: "+", title: "Nowa rezerwacja", description: `${name} · ${event?.service || "wizyta"} · ${event?.start || "—"} · ${event ? durationOf(event) : 0} min` };
-    if (item.type === "cancelled") return { icon: "×", title: "Anulowana rezerwacja", description: `${name} · ${event?.service || "wizyta"} · ${event?.start || "—"} · ${event ? durationOf(event) : 0} min` };
-    if (item.type === "rescheduled") return { icon: "↻", title: "Zmiana terminu", description: `${name} · ${item.oldDate ? formatDate(fromKey(item.oldDate), { day: "numeric", month: "short" }) + " → " : ""}${event ? formatDate(fromKey(event.date), { day: "numeric", month: "short" }) : "—"} · ${event?.start || "—"} · ${event ? durationOf(event) : 0} min` };
-    return { icon: "•", title: "Dodane wydarzenie", description: `${name} · ${event?.start || "—"}` };
+  function activityCopy(item) {
+    if (item.type === "new") return { icon: "+", title: "Nowa rezerwacja" };
+    if (item.type === "cancelled") return { icon: "×", title: "Anulowana rezerwacja" };
+    if (item.type === "rescheduled") return { icon: "↻", title: "Zmiana terminu" };
+    if (item.type === "closure_added") return { icon: "◷", title: "Dodane zamknięcie" };
+    return { icon: "•", title: "Dodane wydarzenie" };
   }
 
   function renderActivity() {
@@ -167,13 +160,21 @@
     if (!items.length) { host.innerHTML = '<div class="empty-state">Nie ma jeszcze żadnych aktualizacji.</div>'; return; }
     items.forEach((item) => {
       const event = state.events.find((entry) => entry.id === item.eventId);
-      const copy = activityCopy(item, event);
-      const button = document.createElement("button");
-      button.type = "button";
+      const copy = activityCopy(item);
+      const button = document.createElement("article");
       button.className = "activity-item";
-      button.dataset.eventId = item.eventId;
-      button.innerHTML = `<span class="activity-icon ${item.type}">${copy.icon}</span><span><strong class="activity-title">${escapeHtml(copy.title)}</strong><small class="activity-description">${escapeHtml(copy.description)} · ${event ? formatDate(fromKey(event.date), { day: "numeric", month: "short" }) : ""}</small></span><time class="activity-meta">${timeAgo(item.createdAt)}</time>`;
-      button.addEventListener("click", () => openEventFromActivity(item.eventId));
+      const name = event?.name || item.name || "Usunięte wydarzenie";
+      const eventDate = event?.date || item.date;
+      const rangeEnd = item.dateEnd || event?.dateEnd;
+      const dateRange = eventDate ? (rangeEnd && rangeEnd !== eventDate ? `${formatDate(fromKey(eventDate), { day: "numeric", month: "long" })}–${formatDate(fromKey(rangeEnd), { day: "numeric", month: "long" })}` : formatDate(fromKey(eventDate), { day: "numeric", month: "long" })) : "";
+      const when = event ? `${dateRange} · ${event.start}–${event.end}` : eventDate ? `${dateRange}${item.start ? ` · ${item.start}–${item.end}` : " · cały dzień"}` : "Wpis nie jest już w kalendarzu";
+      button.innerHTML = `<span class="activity-icon ${item.type}" aria-hidden="true">${copy.icon}</span><span class="activity-copy"><strong class="activity-title">${escapeHtml(copy.title)}</strong><span class="activity-name-row"><button class="activity-open-details" type="button" ${event ? "" : "disabled"}>${escapeHtml(name)}</button>${event ? '<button class="activity-calendar-link" type="button">Kalendarz <span aria-hidden="true">→</span></button>' : ""}</span><span class="activity-details">${escapeHtml(when)}</span><time class="activity-meta">${timeAgo(item.createdAt)}</time></span>`;
+      button.addEventListener("click", (click) => {
+        if (click.target.closest("button")) return;
+        if (event) openDetails(event.id);
+      });
+      $(".activity-open-details", button)?.addEventListener("click", () => event && openDetails(event.id));
+      $(".activity-calendar-link", button)?.addEventListener("click", () => openEventFromActivity(event.id));
       host.append(button);
     });
   }
@@ -235,15 +236,45 @@
     host.replaceChildren();
     const rows = currentEvents(selectedDate);
     $("#agenda-count").textContent = `${rows.length} ${rows.length === 1 ? "wydarzenie" : rows.length > 1 && rows.length < 5 ? "wydarzenia" : "wydarzeń"}`;
-    if (!rows.length) { host.innerHTML = '<div class="no-events">Brak wydarzeń w tym dniu.<br>Dodaj wizytę lub inne wydarzenie.</div>'; return; }
+    const minuteScale = 1.65;
+    const weekday = (selectedDate.getDay() + 6) % 7;
+    const hours = state.hours[weekday];
+    const firstEvent = rows.length ? Math.min(...rows.map((event) => minutesOf(event.start))) : Infinity;
+    const lastEvent = rows.length ? Math.max(...rows.map((event) => minutesOf(event.end))) : -Infinity;
+    const rawStart = Math.min(hours?.start ? minutesOf(hours.start) : 10 * 60, firstEvent);
+    const rawEnd = Math.max(hours?.end ? minutesOf(hours.end) : 19 * 60, lastEvent);
+    const startMinute = Math.floor(rawStart / 60) * 60;
+    const endMinute = Math.ceil(rawEnd / 60) * 60;
+    const height = Math.max(120, (endMinute - startMinute) * minuteScale);
+    const schedule = document.createElement("div"); schedule.className = "day-schedule";
+    const axis = document.createElement("div"); axis.className = "schedule-axis"; axis.style.height = `${height}px`;
+    const track = document.createElement("div"); track.className = "schedule-track"; track.style.height = `${height}px`;
+    for (let minute = startMinute; minute <= endMinute; minute += 60) {
+      const tick = document.createElement("span"); tick.className = "schedule-hour"; tick.textContent = timeString(minute);
+      tick.style.top = `${(minute - startMinute) * minuteScale}px`; axis.append(tick);
+      const line = document.createElement("span"); line.className = "schedule-hour-line"; line.style.top = `${(minute - startMinute) * minuteScale}px`; track.append(line);
+    }
+    const busyRows = rows.filter((event) => event.status !== "cancelled");
+    for (let index = 0; index < busyRows.length - 1; index += 1) {
+      const current = busyRows[index], next = busyRows[index + 1];
+      const gapStart = minutesOf(current.end), gapEnd = minutesOf(next.start), gap = gapEnd - gapStart;
+      if (gap <= 0) continue;
+      const free = document.createElement("div"); free.className = `timeline-free${gap >= 30 ? " labeled" : ""}`;
+      free.style.top = `${(gapStart - startMinute) * minuteScale}px`;
+      free.style.height = `${gap * minuteScale}px`;
+      if (gap >= 30) free.innerHTML = `<span>Wolny czas</span><small>${timeString(gapStart)}–${timeString(gapEnd)} · ${gap} min</small>`;
+      track.append(free);
+    }
     rows.forEach((event) => {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = `event-card${event.status === "cancelled" ? " cancelled" : ""}`;
-      button.innerHTML = `<span class="event-time"><strong>${escapeHtml(event.start)}</strong><small>do ${escapeHtml(event.end)}</small></span><span class="event-copy"><strong>${escapeHtml(event.name)}</strong><small>${escapeHtml(event.service || "Wydarzenie własne")} · ${durationOf(event)} min</small></span><span class="event-badge ${event.type === "other" ? "other" : ""} ${event.status === "cancelled" ? "cancelled" : ""}">${event.status === "cancelled" ? "Anulowana" : event.type === "other" ? "Inne" : event.status === "pending" ? "Do potwierdzenia" : "Wizyta"}</span>`;
-      button.addEventListener("click", () => openDetails(event.id));
-      host.append(button);
+      const duration = durationOf(event);
+      const button = document.createElement("button"); button.type = "button";
+      button.className = `timeline-event${event.type === "other" ? " other" : ""}${event.status === "cancelled" ? " cancelled" : ""}${duration < 35 ? " compact" : ""}`;
+      button.style.top = `${(minutesOf(event.start) - startMinute) * minuteScale}px`;
+      button.style.height = `${Math.max(duration * minuteScale, 28)}px`;
+      button.innerHTML = `<span class="timeline-event-time">${escapeHtml(event.start)}–${escapeHtml(event.end)}</span><strong class="timeline-event-title">${escapeHtml(event.name)}</strong>${duration >= 40 ? `<small>${escapeHtml(event.service || "Wydarzenie własne")}</small>` : ""}`;
+      button.addEventListener("click", () => openDetails(event.id)); track.append(button);
     });
+    schedule.append(axis, track); host.className = "day-events day-timeline"; host.append(schedule);
   }
 
   function renderCalendar() {
@@ -252,7 +283,7 @@
     $("#month-back").hidden = !hasSelectedCalendarDate;
     $(".month-panel").hidden = hasSelectedCalendarDate;
     $(".agenda-panel").hidden = !hasSelectedCalendarDate;
-    $("#add-event").hidden = !hasSelectedCalendarDate;
+    $("#add-visit-calendar").hidden = !hasSelectedCalendarDate;
     renderMonth(); renderWeek(); renderDayEvents();
   }
 
@@ -280,26 +311,43 @@
     const body = $("#detail-body");
     body.replaceChildren();
     const values = [
-      ["Status", event.status === "cancelled" ? "Anulowana" : event.status === "pending" ? "Oczekuje na potwierdzenie" : "Potwierdzona"],
+      ...(event.type === "visit" ? [["Klient", event.name]] : [["Status", event.status === "cancelled" ? "Anulowane" : "Zaplanowane"]]),
       ["Data", formatDate(fromKey(event.date), { weekday: "long", day: "numeric", month: "long", year: "numeric" })],
       ["Godzina", `${event.start}–${event.end}`],
       ["Czas trwania", `${durationOf(event)} minut`],
-      ...(event.type === "visit" ? [["Usługa", event.service], ["Klient", event.name]] : [["Opis", event.service || "—"]])
+      ...(event.type === "visit" ? [["Usługa", event.service]] : [["Opis", event.service || "—"]])
     ];
     values.forEach(([label, value]) => {
       const line = document.createElement("div"); line.className = "detail-line";
       const left = document.createElement("span"), right = document.createElement("strong"); left.textContent = label; right.textContent = value; line.append(left, right); body.append(line);
     });
     const actions = $("#detail-actions"); actions.replaceChildren();
+    const changeGroup = $("#change-action-group");
+    const changeToggle = $("#change-toggle");
+    const changeActions = $("#change-actions");
+    changeGroup.hidden = true;
+    changeActions.replaceChildren();
+    changeActions.hidden = true;
+    changeToggle.setAttribute("aria-expanded", "false");
     $("#reschedule-form").hidden = true;
-    if (event.status !== "cancelled") {
-      const change = document.createElement("button"); change.type = "button"; change.textContent = "Zmień termin"; change.addEventListener("click", () => showReschedule(event)); actions.append(change);
-      const cancel = document.createElement("button"); cancel.type = "button"; cancel.className = "danger"; cancel.textContent = "Anuluj rezerwację"; cancel.addEventListener("click", () => cancelEvent(event)); actions.append(cancel);
-      if (event.type === "visit" && event.status === "pending") {
-        const confirm = document.createElement("button"); confirm.type = "button"; confirm.textContent = "Potwierdź"; confirm.addEventListener("click", () => { event.status = "confirmed"; saveState("Rezerwacja potwierdzona."); openDetails(event.id); }); actions.append(confirm);
-      }
+    if (event.type === "visit" && event.status !== "cancelled") {
+      changeGroup.hidden = false;
+      const changeDate = document.createElement("button"); changeDate.type = "button"; changeDate.textContent = "Zmień termin"; changeDate.addEventListener("click", () => showReschedule(event)); changeActions.append(changeDate);
+      const cancel = document.createElement("button"); cancel.type = "button"; cancel.className = "danger"; cancel.textContent = "Anuluj rezerwację"; cancel.addEventListener("click", () => cancelEvent(event)); changeActions.append(cancel);
+    }
+    if (event.type !== "visit") {
+      const remove = document.createElement("button"); remove.type = "button"; remove.className = "detail-delete"; remove.textContent = "Usuń wydarzenie"; remove.addEventListener("click", () => deleteEvent(event)); actions.append(remove);
     }
     $("#detail-modal").showModal();
+  }
+
+  function deleteEvent(event) {
+    const kind = event.type === "visit" ? "wizytę" : "wydarzenie";
+    if (!window.confirm(`Czy na pewno usunąć ${kind} „${event.name}”? Zniknie z kalendarza i listy aktualizacji.`)) return;
+    state.events = state.events.filter((entry) => entry.id !== event.id);
+    state.activity = state.activity.filter((item) => item.eventId !== event.id);
+    $("#detail-modal").close();
+    saveState("Usunięto wpis.");
   }
 
   function showReschedule(event) {
@@ -313,10 +361,20 @@
 
   function cancelEvent(event) {
     if (event.status === "cancelled") return;
-    event.status = "cancelled";
-    state.activity.unshift({ id: makeId(), eventId: event.id, type: "cancelled", createdAt: Date.now() });
+    pendingCancelEventId = event.id;
+    $("#cancel-confirm-copy").textContent = `${event.name} · ${formatDate(fromKey(event.date), { day: "numeric", month: "long" })}, ${event.start}–${event.end}. Po anulowaniu wizyta zniknie z kalendarza.`;
+    $("#cancel-confirm-modal").showModal();
+  }
+
+  function confirmCancelEvent() {
+    const event = state.events.find((entry) => entry.id === pendingCancelEventId);
+    if (!event) { $("#cancel-confirm-modal").close(); return; }
+    state.events = state.events.filter((entry) => entry.id !== event.id);
+    state.activity.unshift({ id: makeId(), type: "cancelled", name: event.name, date: event.date, start: event.start, end: event.end, createdAt: Date.now() });
+    pendingCancelEventId = null;
+    $("#cancel-confirm-modal").close();
     $("#detail-modal").close();
-    saveState("Rezerwacja została oznaczona jako anulowana.");
+    saveState("Rezerwacja anulowana i usunięta z kalendarza.");
   }
 
   function renderServices() {
@@ -335,28 +393,27 @@
     });
   }
 
-  function renderHours() {
-    const host = $("#hours-list"); host.replaceChildren();
-    state.hours.forEach((day, index) => {
-      const row = document.createElement("div"); row.className = "hours-row";
-      row.innerHTML = `<strong>${escapeHtml(day.name)}</strong><label><input type="checkbox" data-field="open" ${day.open ? "checked" : ""}>Otwarte</label><input type="time" data-field="start" value="${escapeHtml(day.start)}" ${day.open ? "" : "disabled"} aria-label="Otwarcie: ${escapeHtml(day.name)}"><span class="time-dash">—</span><input type="time" data-field="end" value="${escapeHtml(day.end)}" ${day.open ? "" : "disabled"} aria-label="Zamknięcie: ${escapeHtml(day.name)}">`;
-      $$('[data-field]', row).forEach((input) => input.addEventListener("change", () => {
-        const field = input.dataset.field;
-        day[field] = field === "open" ? input.checked : input.value;
-        if (field === "open") { $("input[data-field=start]", row).disabled = !day.open; $("input[data-field=end]", row).disabled = !day.open; }
-      }));
-      host.append(row);
-    });
-    renderDaysOff();
-  }
-
-  function renderDaysOff() {
-    const host = $("#days-off-list"); host.replaceChildren();
-    if (!state.daysOff.length) { host.innerHTML = '<div class="empty-state">Nie dodano wyjątkowych dni wolnych.</div>'; return; }
-    state.daysOff.sort((a, b) => a.date.localeCompare(b.date)).forEach((item) => {
-      const row = document.createElement("div"); row.className = "dayoff-row";
-      row.innerHTML = `<span><strong>${formatDate(fromKey(item.date), { weekday: "long", day: "numeric", month: "long", year: "numeric" })}</strong><small>${escapeHtml(item.note || "Salon zamknięty")}</small></span><button class="dayoff-remove" aria-label="Usuń dzień wolny">Usuń</button>`;
-      $("button", row).addEventListener("click", () => { state.daysOff = state.daysOff.filter((day) => day.id !== item.id); saveState("Usunięto dzień wolny."); });
+  function renderClosures() {
+    const host = $("#closures-list");
+    host.replaceChildren();
+    const rows = [
+      ...state.daysOff.map((item) => ({ ...item, allDay: true, name: item.note || "Zamknięcie salonu" })),
+      ...state.events.filter((item) => item.type === "other" && item.closure).map((item) => ({ ...item, allDay: false, name: item.name }))
+    ].sort((a, b) => a.date.localeCompare(b.date) || (a.start || "").localeCompare(b.start || ""));
+    if (!rows.length) { host.innerHTML = '<div class="empty-state">Nie zaplanowano jeszcze żadnych zamknięć.</div>'; return; }
+    rows.forEach((item) => {
+      const row = document.createElement("div"); row.className = "dayoff-row closure-row";
+      const time = item.allDay ? "Cały dzień" : `${item.start}–${item.end}`;
+      row.innerHTML = `<span><strong>${escapeHtml(formatDate(fromKey(item.date), { weekday: "long", day: "numeric", month: "long", year: "numeric" }))}</strong><small>${escapeHtml(item.name)} · ${time}</small></span><button class="dayoff-remove" type="button" aria-label="Usuń zamknięcie">Usuń</button>`;
+      $("button", row).addEventListener("click", () => {
+        if (!window.confirm(`Usunąć zamknięcie z dnia ${formatDate(fromKey(item.date), { day: "numeric", month: "long" })}?`)) return;
+        if (item.allDay) {
+          state.daysOff = state.daysOff.filter((day) => day.id !== item.id);
+          state.activity = state.activity.filter((activity) => !(activity.type === "closure_added" && activity.date <= item.date && (activity.dateEnd || activity.date) >= item.date && activity.name === item.name));
+        }
+        else state.events = state.events.filter((event) => event.id !== item.id);
+        saveState("Usunięto zamknięcie.");
+      });
       host.append(row);
     });
   }
@@ -441,9 +498,9 @@
 
   function addActivity(event, type) { state.activity.unshift({ id: makeId(), eventId: event.id, type, createdAt: Date.now() }); }
 
-  function openAddEvent() {
+  function openAddEvent(date = selectedDate) {
     $("#event-form").reset();
-    $("#event-date").value = dateKey(selectedDate);
+    $("#event-date").value = dateKey(date);
     $("#event-error").textContent = "";
     $("#event-type").value = "visit";
     fillServiceOptions($("#event-service"));
@@ -462,7 +519,7 @@
     const error = checkConflict(date, start, end, null, type);
     if (error) { $("#event-error").textContent = error; return; }
     if (!name) { $("#event-error").textContent = type === "visit" ? "Wpisz imię i nazwisko klienta." : "Wpisz tytuł wydarzenia."; return; }
-    const event = { id: makeId(), type, status: type === "visit" ? "pending" : "confirmed", date, start, end, name, service, createdAt: Date.now() };
+    const event = { id: makeId(), type, status: "confirmed", date, start, end, name, service, createdAt: Date.now() };
     state.events.push(event); addActivity(event, type === "visit" ? "new" : "other_added");
     $("#event-modal").close(); selectDate(fromKey(date)); saveState(type === "visit" ? "Dodano wizytę do lokalnego kalendarza." : "Dodano wydarzenie do lokalnego kalendarza.");
   }
@@ -474,21 +531,27 @@
     const error = checkConflict(date, start, end, event.id, event.type);
     if (error) { $("#reschedule-error").textContent = error; return; }
     const oldDate = event.date;
-    Object.assign(event, { date, start, end, status: event.status === "pending" ? "pending" : "confirmed" });
+    Object.assign(event, { date, start, end, status: "confirmed" });
     state.activity.unshift({ id: makeId(), eventId: event.id, type: "rescheduled", oldDate, createdAt: Date.now() });
     $("#detail-modal").close(); selectDate(fromKey(date)); saveState("Zmieniono termin wydarzenia.");
   }
 
-  function renderAll() { renderActivity(); renderCalendar(); renderTodayPage(); }
+  function renderAll() { renderActivity(); renderCalendar(); if ($("#page-events").classList.contains("active")) renderClosures(); }
 
   $$(".nav-link").forEach((button) => button.addEventListener("click", () => setPage(button.dataset.page)));
-  $$("[data-open-calendar]").forEach((button) => button.addEventListener("click", () => setPage("calendar")));
   $("#month-back").addEventListener("click", () => { hasSelectedCalendarDate = false; renderCalendar(); });
+  $("#change-toggle").addEventListener("click", () => {
+    const opening = $("#change-actions").hidden;
+    $("#change-actions").hidden = !opening;
+    $("#change-toggle").setAttribute("aria-expanded", String(opening));
+    $("#change-toggle span").textContent = opening ? "⌃" : "⌄";
+  });
   $("#month-prev").addEventListener("click", () => { if (monthIndex(visibleMonth) > monthIndex(monthStart)) { visibleMonth = new Date(visibleMonth.getFullYear(), visibleMonth.getMonth() - 1, 1); selectedDate = preferredDateForMonth(visibleMonth); renderCalendar(); } });
   $("#month-next").addEventListener("click", () => { if (monthIndex(visibleMonth) < monthIndex(monthLimit) - 1) { visibleMonth = new Date(visibleMonth.getFullYear(), visibleMonth.getMonth() + 1, 1); selectedDate = preferredDateForMonth(visibleMonth); renderCalendar(); } });
   $("#week-prev").addEventListener("click", () => { const next = addDays(selectedDate, -7); if (next < monthStart) return; selectedDate = next; visibleMonth = new Date(selectedDate.getFullYear(), selectedDate.getMonth(), 1); renderCalendar(); });
   $("#week-next").addEventListener("click", () => { const next = addDays(selectedDate, 7); if (next >= monthLimit) return; selectedDate = next; visibleMonth = new Date(selectedDate.getFullYear(), selectedDate.getMonth(), 1); renderCalendar(); });
-  $("#add-event").addEventListener("click", openAddEvent);
+  $("#add-visit-calendar").addEventListener("click", () => openAddEvent(selectedDate));
+  $("#add-visit-events").addEventListener("click", () => openAddEvent(today));
   $("#event-type").addEventListener("change", () => {
     const visit = $("#event-type").value === "visit";
     $("#visit-fields").hidden = !visit; $("#other-fields").hidden = visit;
@@ -497,17 +560,36 @@
   });
   $("#event-form").addEventListener("submit", submitEvent);
   $("#reschedule-form").addEventListener("submit", submitReschedule);
-  $("#add-day-off").addEventListener("click", () => { $("#dayoff-form").reset(); $("#dayoff-date").value = dateKey(selectedDate); $("#dayoff-modal").showModal(); });
+  $("#cancel-confirm-back").addEventListener("click", () => { pendingCancelEventId = null; $("#cancel-confirm-modal").close(); });
+  $("#cancel-confirm-modal").addEventListener("cancel", () => { pendingCancelEventId = null; });
+  $("#cancel-confirm-accept").addEventListener("click", confirmCancelEvent);
+  $("#add-day-off").addEventListener("click", () => {
+    $("#dayoff-form").reset(); $("#dayoff-date").value = dateKey(selectedDate); $("#dayoff-date-end").value = dateKey(selectedDate); $("#dayoff-error").textContent = "";
+    $("#dayoff-all-day").checked = true; $("#dayoff-time-fields").hidden = true;
+    mountWheel("dayoff-start", "10:00"); mountWheel("dayoff-end", "19:00");
+    $("#dayoff-modal").showModal();
+  });
+  $("#dayoff-all-day").addEventListener("change", () => { $("#dayoff-time-fields").hidden = $("#dayoff-all-day").checked; });
   $("#dayoff-form").addEventListener("submit", (event) => {
-    event.preventDefault(); const date = $("#dayoff-date").value;
-    if (state.daysOff.some((item) => item.date === date)) { showToast("Ten dzień jest już na liście."); return; }
-    state.daysOff.push({ id: makeId(), date, note: $("#dayoff-note").value.trim() || "Salon zamknięty" }); $("#dayoff-modal").close(); saveState("Dodano dzień wolny.");
+    event.preventDefault(); const date = $("#dayoff-date").value, dateEnd = $("#dayoff-date-end").value, note = $("#dayoff-note").value.trim() || "Zamknięcie salonu";
+    if (!date || !dateEnd || dateEnd < date) { $("#dayoff-error").textContent = "Data końcowa nie może być wcześniejsza niż początkowa."; return; }
+    const dates = [];
+    for (let current = fromKey(date); dateKey(current) <= dateEnd; current = addDays(current, 1)) dates.push(dateKey(current));
+    if ($("#dayoff-all-day").checked) {
+      const conflictDate = dates.find((day) => state.daysOff.some((item) => item.date === day) || state.events.some((item) => item.date === day && item.status !== "cancelled"));
+      if (conflictDate) { $("#dayoff-error").textContent = `W dniu ${formatDate(fromKey(conflictDate), { day: "numeric", month: "long" })} istnieje już zamknięcie, wizyta lub wydarzenie.`; return; }
+      dates.forEach((day) => state.daysOff.push({ id: makeId(), date: day, note }));
+      state.activity.unshift({ id: makeId(), type: "closure_added", date, dateEnd, name: note, createdAt: Date.now() });
+    } else {
+      const start = $("#dayoff-start").value, end = $("#dayoff-end").value;
+      if (minutesOf(end) <= minutesOf(start)) { $("#dayoff-error").textContent = "Godzina końcowa musi być późniejsza niż początkowa."; return; }
+      const conflict = dates.map((day) => checkConflict(day, start, end, null, "other")).find(Boolean);
+      if (conflict) { $("#dayoff-error").textContent = conflict; return; }
+      const closures = dates.map((day) => ({ id: makeId(), type: "other", status: "confirmed", closure: true, date: day, start, end, name: note, service: "Zamknięcie salonu", createdAt: Date.now() }));
+      state.events.push(...closures);
+      state.activity.unshift({ id: makeId(), eventId: closures[0].id, type: "closure_added", date, dateEnd, start, end, createdAt: Date.now() });
+    }
+    $("#dayoff-modal").close(); saveState("Dodano zamknięcie salonu.");
   });
-  $("#save-hours").addEventListener("click", () => saveState("Zapisano godziny pracy."));
-  $("#add-service").addEventListener("click", () => { $("#service-form").reset(); $("#service-modal").showModal(); });
-  $("#service-form").addEventListener("submit", (event) => {
-    event.preventDefault(); state.services.push({ name: $("#new-service-name").value.trim(), price: Number($("#new-service-price").value), duration: Number($("#new-service-duration").value), active: true }); $("#service-modal").close(); saveState("Dodano usługę.");
-  });
-
   renderAll();
 })();
