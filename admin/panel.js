@@ -410,14 +410,14 @@
   function renderDayEvents() {
     const host = $("#day-events");
     host.replaceChildren();
-    const rows = currentEvents(selectedDate);
+    const rows = currentEvents(selectedDate); const scheduleRows = [...rows, { id: "daily-lunch-break", type: "other", status: "confirmed", date: dateKey(selectedDate), start: "12:00", end: "13:00", name: "Przerwa", service: "Stała przerwa", fixedBreak: true }].sort((a, b) => a.start.localeCompare(b.start));
     const countLabel = `${rows.length} ${rows.length === 1 ? "wydarzenie" : rows.length > 1 && rows.length < 5 ? "wydarzenia" : "wydarzeń"}`;
     $("#agenda-count").textContent = isClosed(selectedDate) ? `Salon zamknięty · ${countLabel}` : countLabel;
     const minuteScale = 1.65;
     const weekday = (selectedDate.getDay() + 6) % 7;
     const hours = state.hours[weekday];
-    const firstEvent = rows.length ? Math.min(...rows.map((event) => minutesOf(event.start))) : Infinity;
-    const lastEvent = rows.length ? Math.max(...rows.map((event) => minutesOf(event.end))) : -Infinity;
+    const firstEvent = scheduleRows.length ? Math.min(...scheduleRows.map((event) => minutesOf(event.start))) : Infinity;
+    const lastEvent = scheduleRows.length ? Math.max(...scheduleRows.map((event) => minutesOf(event.end))) : -Infinity;
     const rawStart = Math.min(hours?.start ? minutesOf(hours.start) : 10 * 60, firstEvent);
     const rawEnd = Math.max(hours?.end ? minutesOf(hours.end) : 19 * 60, lastEvent);
     const startMinute = Math.floor(rawStart / 60) * 60;
@@ -431,7 +431,7 @@
       tick.style.top = `${(minute - startMinute) * minuteScale}px`; axis.append(tick);
       const line = document.createElement("span"); line.className = "schedule-hour-line"; line.style.top = `${(minute - startMinute) * minuteScale}px`; track.append(line);
     }
-    const busyRows = rows.filter((event) => event.status !== "cancelled");
+    const busyRows = scheduleRows.filter((event) => event.status !== "cancelled");
     for (let index = 0; index < busyRows.length - 1; index += 1) {
       const current = busyRows[index], next = busyRows[index + 1];
       const gapStart = minutesOf(current.end), gapEnd = minutesOf(next.start), gap = gapEnd - gapStart;
@@ -442,14 +442,14 @@
       if (gap >= 30) free.innerHTML = `<span>Wolny czas</span><small>${timeString(gapStart)}–${timeString(gapEnd)} · ${gap} min</small>`;
       track.append(free);
     }
-    rows.forEach((event) => {
+    scheduleRows.forEach((event) => {
       const duration = durationOf(event);
       const button = document.createElement("button"); button.type = "button";
       button.className = `timeline-event${event.type === "other" ? " other" : ""}${event.status === "cancelled" ? " cancelled" : ""}${duration < 35 ? " compact" : ""}`;
       button.style.top = `${(minutesOf(event.start) - startMinute) * minuteScale}px`;
       button.style.height = `${Math.max(duration * minuteScale, 28)}px`;
       button.innerHTML = `<span class="timeline-event-time">${escapeHtml(event.start)}–${escapeHtml(event.end)}</span><strong class="timeline-event-title">${escapeHtml(event.name)}</strong>${duration >= 40 ? `<small>${escapeHtml(event.service || "Wydarzenie własne")}</small>` : ""}`;
-      button.addEventListener("click", () => openDetails(event.id)); track.append(button);
+      if (event.fixedBreak) button.disabled = true; else button.addEventListener("click", () => openDetails(event.id)); track.append(button);
     });
     schedule.append(axis, track); host.className = "day-events day-timeline"; host.append(schedule);
   }
@@ -668,7 +668,7 @@
 
   function checkConflict(date, start, end, omitId = null, type = "visit") {
     const begin = minutesOf(start), finish = minutesOf(end);
-    if (finish <= begin) return "Godzina zakończenia musi być późniejsza niż rozpoczęcia.";
+    if (finish <= begin) return "Godzina zakończenia musi być późniejsza niż rozpoczęcia."; if (begin < 13 * 60 && finish > 12 * 60) return "W czasie 12:00–13:00 salon ma stałą przerwę.";
     if (state.daysOff.some((item) => item.date <= date && (item.dateEnd || item.date) >= date)) return "Salon jest zamknięty w wybranym dniu.";
     if (type === "visit") {
       const dateObject = fromKey(date), day = state.hours[(dateObject.getDay() + 6) % 7];
