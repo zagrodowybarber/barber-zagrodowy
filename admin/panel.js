@@ -24,6 +24,179 @@
   function makeId() { return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`; }
   function escapeHtml(value) { return String(value ?? "").replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]); }
 
+  let supabase = null;
+  let adminUser = null;
+
+  function authMessage(message, success = false) {
+    const host = $("#admin-auth-message");
+    host.textContent = message || "";
+    host.classList.toggle("success", success);
+  }
+
+  function formatTime(value) { return String(value || "").slice(0, 5); }
+
+  function adminEventFromRow(row) {
+    const start = row.all_day ? "00:00" : formatTime(row.start_time);
+    const end = row.all_day ? "23:59" : formatTime(row.end_time);
+    return {
+      id: row.id, remoteId: row.id, type: "other", status: "confirmed",
+      closure: row.kind === "closure", allDay: row.all_day,
+      date: row.event_date, dateEnd: row.end_date, start, end,
+      name: row.title, service: row.kind === "closure" ? "Zamknięcie salonu" : "Wydarzenie własne",
+      createdAt: Date.parse(row.created_at) || Date.now()
+    };
+  }
+
+  async function requireAdmin() {
+    const { data, error } = await supabase.rpc("is_barber_admin");
+    if (error) throw error;
+    return data === true;
+  }
+
+  async function loadRemoteState() {
+    const [bookings, calendarEvents, activity, services] = await Promise.all([
+      supabase.from("barber_bookings").select("id,guest_name,guest_phone,booking_date,booking_time,duration_minutes,price_pln,services,status,created_at,updated_at").order("booking_date").order("booking_time"),
+      supabase.from("barber_admin_events").select("id,kind,title,event_date,end_date,start_time,end_time,all_day,created_at").order("event_date"),
+      supabase.from("barber_admin_activity").select("id,event_id,type,name,event_date,end_date,start_time,end_time,created_at").order("created_at", { ascending: false }).limit(100),
+      supabase.from("barber_services").select("id,name,duration_minutes,price_pln,active").order("id")
+    ]);
+    for (const result of [bookings, calendarEvents, activity, services]) if (result.error) throw result.error;
+
+    const remoteRows = [];
+    for (const source of calendarEvents.data || []) {
+      const event = adminEventFromRow(source);
+      if (event.closure && !event.allDay && event.dateEnd > event.date) {
+        for (let date = fromKey(event.date); dateKey(date) <= event.dateEnd; date = addDays(date, 1)) {
+          remoteRows.push({ ...event, id: `${event.id}-${dateKey(date)}`, remoteId: event.id, date: dateKey(date) });
+        }
+      } else remoteRows.push(event);
+    }
+    const daysOff = [];
+    for (const row of remoteRows.filter((event) => event.closure && event.allDay)) {
+      daysOff.push({ id: row.id, remoteId: row.id, date: row.date, dateEnd: row.dateEnd, note: row.name });
+    }
+    const visits = (bookings.data || []).filter((row) => row.status !== "cancelled").map((row) => {
+      const start = formatTime(row.booking_time);
+      const end = timeString(minutesOf(start) + Number(row.duration_minutes));
+      const serviceNames = Array.isArray(row.services) ? row.services.map((item) => item.name).join(", ") : "Usługi";
+      return {
+        id: row.id, remoteId: row.id, type: "visit", status: row.status,
+        date: row.booking_date, start, end, name: row.guest_name,
+        phone: row.guest_phone, price: row.price_pln, service: serviceNames,
+        serviceIds: Array.isArray(row.services) ? row.services.map((item) => item.id) : [],
+        createdAt: Date.parse(row.created_at) || Date.now()
+      };
+    });
+    const remoteActivity = (activity.data || []).map((row) => ({
+      id: row.id, eventId: row.event_id, type: row.type, name: row.name,
+      date: row.event_date, dateEnd: row.end_date,
+      start: row.start_time ? formatTime(row.start_time) : "",
+      end: row.end_time ? formatTime(row.end_time) : "",
+      createdAt: Date.parse(row.created_at) || Date.now()
+    }));
+    const defaults = sampleData();
+    state = {
+      ...defaults,
+      events: [...visits, ...remoteRows.filter((event) => !event.allDay)],
+      activity: remoteActivity,
+      services: (services.data || []).map((row) => ({ id: row.id, name: row.name, price: row.price_pln, duration: row.duration_minutes, active: row.active })),
+      daysOff
+    };
+    renderAll();
+  }
+
+  async function showAdminApp(user) {
+    adminUser = user;
+    $("#admin-login").hidden = true;
+    document.body.classList.remove("auth-pending");
+    try {
+      await loadRemoteState();
+      if (!window.barberAdminRefreshTimer) {
+        window.barberAdminRefreshTimer = window.setInterval(() => {
+          if (document.visibilityState === "visible" && adminUser) loadRemoteState().catch((error) => showToast(error.message || "Nie udało się odświeżyć kalendarza."));
+        }, 25000);
+      }
+    } catch (error) {
+      await supabase.auth.signOut();
+      adminUser = null;
+      document.body.classList.add("auth-pending");
+      $("#admin-login").hidden = false;
+      authMessage(error.message || "Nie udało się pobrać danych salonu.");
+    }
+  }
+
+  async function initAdminAuth() {
+    try {
+      const { getSupabase } = await import("../supabase-client.js");
+      supabase = await getSupabase();
+      if (!supabase) throw new Error("Brakuje konfiguracji połączenia z Supabase.");
+
+      $("#admin-login-form").addEventListener("submit", async (event) => {
+        event.preventDefault();
+        authMessage("Sprawdzam dane logowania…", true);
+        const email = $("#admin-email").value.trim().toLowerCase();
+        const password = $("#admin-password").value;
+        const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+        if (error) { authMessage(error.message); return; }
+        try {
+          if (!(await requireAdmin())) throw new Error("To konto nie ma dostępu do panelu barbera.");
+          authMessage("");
+          await showAdminApp(data.user);
+        } catch (checkError) {
+          await supabase.auth.signOut();
+          authMessage(checkError.message || "Nie udało się potwierdzić uprawnień.");
+        }
+      });
+      $("#admin-signup").addEventListener("click", async () => {
+        const email = $("#admin-email").value.trim().toLowerCase();
+        const password = $("#admin-password").value;
+        if (email !== "zagrodowybarber@gmail.com") { authMessage("Panel może utworzyć konto tylko dla zatwierdzonego adresu barbera."); return; }
+        if (password.length < 8) { authMessage("Ustaw hasło o długości co najmniej 8 znaków."); return; }
+        authMessage("Tworzę konto. Sprawdź pocztę, jeśli Supabase poprosi o potwierdzenie adresu…", true);
+        const { data, error } = await supabase.auth.signUp({ email, password, options: { emailRedirectTo: window.location.href } });
+        if (error) { authMessage(error.message); return; }
+        if (data.session && data.user) {
+          try {
+            if (!(await requireAdmin())) throw new Error("Konto utworzono, ale nie uzyskało uprawnień panelu.");
+            authMessage("");
+            await showAdminApp(data.user);
+          } catch (checkError) {
+            await supabase.auth.signOut();
+            authMessage(data.user.email_confirmed_at ? checkError.message : "Konto utworzone. Potwierdź adres w e-mailu od Supabase, a potem zaloguj się tutaj.", !data.user.email_confirmed_at);
+          }
+        } else {
+          authMessage("Konto utworzone. Potwierdź e-mail w wiadomości od Supabase, a potem zaloguj się tutaj.", true);
+        }
+      });
+      $("#admin-signout").addEventListener("click", async () => {
+        await supabase.auth.signOut();
+        adminUser = null;
+        document.body.classList.add("auth-pending");
+        $("#admin-login").hidden = false;
+      });
+
+      const { data: { session } } = await supabase.auth.getSession();
+      if (session?.user) {
+        try {
+          if (!(await requireAdmin())) throw new Error("To konto nie ma dostępu do panelu barbera.");
+          await showAdminApp(session.user);
+        } catch (error) {
+          await supabase.auth.signOut();
+          document.body.classList.add("auth-pending");
+          $("#admin-login").hidden = false;
+          authMessage(error.message);
+        }
+      } else {
+        $("#admin-login").hidden = false;
+        document.body.classList.add("auth-pending");
+      }
+    } catch (error) {
+      $("#admin-login").hidden = false;
+      document.body.classList.add("auth-pending");
+      authMessage(error.message || "Nie udało się połączyć z Supabase.");
+    }
+  }
+
   function sampleData() {
     const day1 = dateKey(today), day2 = dateKey(addDays(today, 1)), day4 = dateKey(addDays(today, 3));
     const events = [
@@ -122,7 +295,8 @@
   }
 
   function isClosed(date) {
-    return date.getDay() === 0 || state.daysOff.some((item) => item.date === dateKey(date));
+    const key = dateKey(date);
+    return date.getDay() === 0 || state.daysOff.some((item) => item.date <= key && (item.dateEnd || item.date) >= key);
   }
 
   function isOnlineBookable(date) {
@@ -150,6 +324,8 @@
     if (item.type === "cancelled") return { icon: "×", title: "Anulowana rezerwacja" };
     if (item.type === "rescheduled") return { icon: "↻", title: "Zmiana terminu" };
     if (item.type === "closure_added") return { icon: "◷", title: "Dodane zamknięcie" };
+    if (item.type === "closure_removed") return { icon: "×", title: "Usunięte zamknięcie" };
+    if (item.type === "other_removed") return { icon: "×", title: "Usunięte wydarzenie" };
     return { icon: "•", title: "Dodane wydarzenie" };
   }
 
@@ -159,7 +335,7 @@
     const items = [...state.activity].sort((a, b) => b.createdAt - a.createdAt).slice(0, 8);
     if (!items.length) { host.innerHTML = '<div class="empty-state">Nie ma jeszcze żadnych aktualizacji.</div>'; return; }
     items.forEach((item) => {
-      const event = state.events.find((entry) => entry.id === item.eventId);
+      const event = state.events.find((entry) => entry.id === item.eventId || entry.remoteId === item.eventId);
       const copy = activityCopy(item);
       const button = document.createElement("article");
       button.className = "activity-item";
@@ -168,13 +344,13 @@
       const rangeEnd = item.dateEnd || event?.dateEnd;
       const dateRange = eventDate ? (rangeEnd && rangeEnd !== eventDate ? `${formatDate(fromKey(eventDate), { day: "numeric", month: "long" })}–${formatDate(fromKey(rangeEnd), { day: "numeric", month: "long" })}` : formatDate(fromKey(eventDate), { day: "numeric", month: "long" })) : "";
       const when = event ? `${dateRange} · ${event.start}–${event.end}` : eventDate ? `${dateRange}${item.start ? ` · ${item.start}–${item.end}` : " · cały dzień"}` : "Wpis nie jest już w kalendarzu";
-      button.innerHTML = `<span class="activity-icon ${item.type}" aria-hidden="true">${copy.icon}</span><span class="activity-copy"><strong class="activity-title">${escapeHtml(copy.title)}</strong><span class="activity-name-row"><button class="activity-open-details" type="button" ${event ? "" : "disabled"}>${escapeHtml(name)}</button>${event ? '<button class="activity-calendar-link" type="button">Kalendarz <span aria-hidden="true">→</span></button>' : ""}</span><span class="activity-details">${escapeHtml(when)}</span><time class="activity-meta">${timeAgo(item.createdAt)}</time></span>`;
+      button.innerHTML = `<span class="activity-icon ${item.type}" aria-hidden="true">${copy.icon}</span><span class="activity-copy"><strong class="activity-title">${escapeHtml(copy.title)}</strong><span class="activity-name-row"><button class="activity-open-details" type="button" ${event ? "" : "disabled"}>${escapeHtml(name)}</button>${eventDate ? '<button class="activity-calendar-link" type="button">Kalendarz <span aria-hidden="true">→</span></button>' : ""}</span><span class="activity-details">${escapeHtml(when)}</span><time class="activity-meta">${timeAgo(item.createdAt)}</time></span>`;
       button.addEventListener("click", (click) => {
         if (click.target.closest("button")) return;
         if (event) openDetails(event.id);
       });
       $(".activity-open-details", button)?.addEventListener("click", () => event && openDetails(event.id));
-      $(".activity-calendar-link", button)?.addEventListener("click", () => openEventFromActivity(event.id));
+      $(".activity-calendar-link", button)?.addEventListener("click", () => openEventFromActivity(event?.id || item.eventId, item.date));
       host.append(button);
     });
   }
@@ -235,7 +411,8 @@
     const host = $("#day-events");
     host.replaceChildren();
     const rows = currentEvents(selectedDate);
-    $("#agenda-count").textContent = `${rows.length} ${rows.length === 1 ? "wydarzenie" : rows.length > 1 && rows.length < 5 ? "wydarzenia" : "wydarzeń"}`;
+    const countLabel = `${rows.length} ${rows.length === 1 ? "wydarzenie" : rows.length > 1 && rows.length < 5 ? "wydarzenia" : "wydarzeń"}`;
+    $("#agenda-count").textContent = isClosed(selectedDate) ? `Salon zamknięty · ${countLabel}` : countLabel;
     const minuteScale = 1.65;
     const weekday = (selectedDate.getDay() + 6) % 7;
     const hours = state.hours[weekday];
@@ -294,12 +471,13 @@
     renderCalendar();
   }
 
-  function openEventFromActivity(id) {
-    const event = state.events.find((entry) => entry.id === id);
-    if (!event) { showToast("Tego wpisu nie ma już w lokalnym kalendarzu."); return; }
-    selectDate(fromKey(event.date));
+  function openEventFromActivity(id, fallbackDate = null) {
+    const event = state.events.find((entry) => entry.id === id || entry.remoteId === id);
+    const date = event?.date || fallbackDate;
+    if (!date) { showToast("Ten wpis nie ma już daty w kalendarzu."); return; }
+    selectDate(fromKey(date));
     setPage("calendar");
-    openDetails(id);
+    if (event) openDetails(event.id);
   }
 
   function openDetails(id) {
@@ -311,11 +489,11 @@
     const body = $("#detail-body");
     body.replaceChildren();
     const values = [
-      ...(event.type === "visit" ? [["Klient", event.name]] : [["Status", event.status === "cancelled" ? "Anulowane" : "Zaplanowane"]]),
+      ...(event.type === "visit" ? [["Klient", event.name], ...(event.phone ? [["Telefon", event.phone]] : [])] : [["Status", event.status === "cancelled" ? "Anulowane" : "Zaplanowane"]]),
       ["Data", formatDate(fromKey(event.date), { weekday: "long", day: "numeric", month: "long", year: "numeric" })],
       ["Godzina", `${event.start}–${event.end}`],
       ["Czas trwania", `${durationOf(event)} minut`],
-      ...(event.type === "visit" ? [["Usługa", event.service]] : [["Opis", event.service || "—"]])
+      ...(event.type === "visit" ? [["Usługa", event.service], ...(event.price != null ? [["Cena", `${event.price} zł`]] : [])] : [["Opis", event.service || "—"]])
     ];
     values.forEach(([label, value]) => {
       const line = document.createElement("div"); line.className = "detail-line";
@@ -330,7 +508,7 @@
     changeActions.hidden = true;
     changeToggle.setAttribute("aria-expanded", "false");
     $("#reschedule-form").hidden = true;
-    if (event.type === "visit" && event.status !== "cancelled") {
+    if (event.type === "visit" && ["pending", "confirmed"].includes(event.status)) {
       changeGroup.hidden = false;
       const changeDate = document.createElement("button"); changeDate.type = "button"; changeDate.textContent = "Zmień termin"; changeDate.addEventListener("click", () => showReschedule(event)); changeActions.append(changeDate);
       const cancel = document.createElement("button"); cancel.type = "button"; cancel.className = "danger"; cancel.textContent = "Anuluj rezerwację"; cancel.addEventListener("click", () => cancelEvent(event)); changeActions.append(cancel);
@@ -341,13 +519,18 @@
     $("#detail-modal").showModal();
   }
 
+  async function removeRemoteAdminEvent(id, successMessage = "Usunięto wydarzenie.") {
+    if (!id) return;
+    const { error } = await supabase.from("barber_admin_events").delete().eq("id", id);
+    if (error) { showToast(error.message || "Nie udało się usunąć wydarzenia."); return; }
+    $("#detail-modal")?.close();
+    try { await loadRemoteState(); showToast(successMessage); }
+    catch (loadError) { showToast(loadError.message || "Zapisano zmianę, ale nie udało się odświeżyć kalendarza."); }
+  }
+
   function deleteEvent(event) {
-    const kind = event.type === "visit" ? "wizytę" : "wydarzenie";
-    if (!window.confirm(`Czy na pewno usunąć ${kind} „${event.name}”? Zniknie z kalendarza i listy aktualizacji.`)) return;
-    state.events = state.events.filter((entry) => entry.id !== event.id);
-    state.activity = state.activity.filter((item) => item.eventId !== event.id);
-    $("#detail-modal").close();
-    saveState("Usunięto wpis.");
+    if (!window.confirm(`Czy na pewno usunąć wydarzenie „${event.name}”? Zniknie z kalendarza i listy aktualizacji.`)) return;
+    removeRemoteAdminEvent(event.remoteId || event.id);
   }
 
   function showReschedule(event) {
@@ -366,15 +549,16 @@
     $("#cancel-confirm-modal").showModal();
   }
 
-  function confirmCancelEvent() {
+  async function confirmCancelEvent() {
     const event = state.events.find((entry) => entry.id === pendingCancelEventId);
     if (!event) { $("#cancel-confirm-modal").close(); return; }
-    state.events = state.events.filter((entry) => entry.id !== event.id);
-    state.activity.unshift({ id: makeId(), type: "cancelled", name: event.name, date: event.date, start: event.start, end: event.end, createdAt: Date.now() });
+    const { error } = await supabase.rpc("admin_cancel_barber_booking", { p_booking_id: event.remoteId || event.id });
+    if (error) { showToast(error.message || "Nie udało się anulować rezerwacji."); return; }
     pendingCancelEventId = null;
     $("#cancel-confirm-modal").close();
     $("#detail-modal").close();
-    saveState("Rezerwacja anulowana i usunięta z kalendarza.");
+    await loadRemoteState();
+    showToast("Rezerwacja anulowana i usunięta z kalendarza.");
   }
 
   function renderServices() {
@@ -404,15 +588,13 @@
     rows.forEach((item) => {
       const row = document.createElement("div"); row.className = "dayoff-row closure-row";
       const time = item.allDay ? "Cały dzień" : `${item.start}–${item.end}`;
-      row.innerHTML = `<span><strong>${escapeHtml(formatDate(fromKey(item.date), { weekday: "long", day: "numeric", month: "long", year: "numeric" }))}</strong><small>${escapeHtml(item.name)} · ${time}</small></span><button class="dayoff-remove" type="button" aria-label="Usuń zamknięcie">Usuń</button>`;
+      const dateLabel = item.dateEnd && item.dateEnd !== item.date
+        ? `${formatDate(fromKey(item.date), { day: "numeric", month: "long" })}–${formatDate(fromKey(item.dateEnd), { day: "numeric", month: "long", year: "numeric" })}`
+        : formatDate(fromKey(item.date), { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+      row.innerHTML = `<span><strong>${escapeHtml(dateLabel)}</strong><small>${escapeHtml(item.name)} · ${time}</small></span><button class="dayoff-remove" type="button" aria-label="Usuń zamknięcie">Usuń</button>`;
       $("button", row).addEventListener("click", () => {
         if (!window.confirm(`Usunąć zamknięcie z dnia ${formatDate(fromKey(item.date), { day: "numeric", month: "long" })}?`)) return;
-        if (item.allDay) {
-          state.daysOff = state.daysOff.filter((day) => day.id !== item.id);
-          state.activity = state.activity.filter((activity) => !(activity.type === "closure_added" && activity.date <= item.date && (activity.dateEnd || activity.date) >= item.date && activity.name === item.name));
-        }
-        else state.events = state.events.filter((event) => event.id !== item.id);
-        saveState("Usunięto zamknięcie.");
+        removeRemoteAdminEvent(item.remoteId || item.id);
       });
       host.append(row);
     });
@@ -441,7 +623,7 @@
   function fillServiceOptions(select) {
     select.replaceChildren();
     const active = state.services.filter((service) => service.active);
-    active.forEach((service) => { const option = document.createElement("option"); option.value = service.name; option.textContent = `${service.name} · ${service.duration} min`; select.append(option); });
+    active.forEach((service) => { const option = document.createElement("option"); option.value = service.id || service.name; option.textContent = `${service.name} · ${service.duration} min`; select.append(option); });
   }
 
   function mountWheel(id, value) {
@@ -487,6 +669,7 @@
   function checkConflict(date, start, end, omitId = null, type = "visit") {
     const begin = minutesOf(start), finish = minutesOf(end);
     if (finish <= begin) return "Godzina zakończenia musi być późniejsza niż rozpoczęcia.";
+    if (state.daysOff.some((item) => item.date <= date && (item.dateEnd || item.date) >= date)) return "Salon jest zamknięty w wybranym dniu.";
     if (type === "visit") {
       const dateObject = fromKey(date), day = state.hours[(dateObject.getDay() + 6) % 7];
       if (isClosed(dateObject) || !day?.open) return "Salon jest zamknięty w wybranym dniu.";
@@ -505,35 +688,57 @@
     $("#event-type").value = "visit";
     fillServiceOptions($("#event-service"));
     $("#visit-fields").hidden = false; $("#other-fields").hidden = true;
-    $("#event-name").required = true; $("#event-title").required = false;
+    $("#event-name").required = true; $("#event-phone").required = true; $("#event-title").required = false;
     mountWheel("event-start", "10:00"); mountWheel("event-end", "10:30");
     $("#event-modal").showModal();
   }
 
-  function submitEvent(formEvent) {
+  async function submitEvent(formEvent) {
     formEvent.preventDefault();
     const type = $("#event-type").value;
     const name = type === "visit" ? $("#event-name").value.trim() : $("#event-title").value.trim();
-    const service = type === "visit" ? $("#event-service").value : "";
+    const serviceId = type === "visit" ? $("#event-service").value : "";
     const date = $("#event-date").value, start = $("#event-start").value, end = $("#event-end").value;
     const error = checkConflict(date, start, end, null, type);
     if (error) { $("#event-error").textContent = error; return; }
     if (!name) { $("#event-error").textContent = type === "visit" ? "Wpisz imię i nazwisko klienta." : "Wpisz tytuł wydarzenia."; return; }
-    const event = { id: makeId(), type, status: "confirmed", date, start, end, name, service, createdAt: Date.now() };
-    state.events.push(event); addActivity(event, type === "visit" ? "new" : "other_added");
-    $("#event-modal").close(); selectDate(fromKey(date)); saveState(type === "visit" ? "Dodano wizytę do lokalnego kalendarza." : "Dodano wydarzenie do lokalnego kalendarza.");
+    let errorMessage = "";
+    if (type === "visit") {
+      const { error: insertError } = await supabase.rpc("admin_create_barber_booking", {
+        p_guest_name: name,
+        p_guest_phone: $("#event-phone").value.trim(),
+        p_booking_date: date,
+        p_booking_time: start,
+        p_duration_minutes: minutesOf(end) - minutesOf(start),
+        p_service_ids: [serviceId]
+      });
+      errorMessage = insertError?.message || "";
+    } else {
+      const { error: insertError } = await supabase.from("barber_admin_events").insert({
+        kind: "other", title: name, event_date: date, end_date: date,
+        start_time: start, end_time: end, all_day: false
+      });
+      errorMessage = insertError?.message || "";
+    }
+    if (errorMessage) { $("#event-error").textContent = errorMessage; return; }
+    $("#event-modal").close(); selectDate(fromKey(date));
+    await loadRemoteState();
+    showToast(type === "visit" ? "Dodano wizytę do wspólnego kalendarza." : "Dodano wydarzenie do wspólnego kalendarza.");
   }
 
-  function submitReschedule(formEvent) {
+  async function submitReschedule(formEvent) {
     formEvent.preventDefault();
     const event = state.events.find((entry) => entry.id === selectedEventId); if (!event) return;
     const date = $("#reschedule-date").value, start = $("#reschedule-start").value, end = $("#reschedule-end").value;
     const error = checkConflict(date, start, end, event.id, event.type);
     if (error) { $("#reschedule-error").textContent = error; return; }
-    const oldDate = event.date;
-    Object.assign(event, { date, start, end, status: "confirmed" });
-    state.activity.unshift({ id: makeId(), eventId: event.id, type: "rescheduled", oldDate, createdAt: Date.now() });
-    $("#detail-modal").close(); selectDate(fromKey(date)); saveState("Zmieniono termin wydarzenia.");
+    const { error: updateError } = await supabase.rpc("admin_reschedule_barber_booking", {
+      p_booking_id: event.remoteId || event.id, p_booking_date: date, p_booking_time: start
+    });
+    if (updateError) { $("#reschedule-error").textContent = updateError.message; return; }
+    $("#detail-modal").close(); selectDate(fromKey(date));
+    await loadRemoteState();
+    showToast("Zmieniono termin rezerwacji.");
   }
 
   function renderAll() { renderActivity(); renderCalendar(); if ($("#page-events").classList.contains("active")) renderClosures(); }
@@ -555,7 +760,7 @@
   $("#event-type").addEventListener("change", () => {
     const visit = $("#event-type").value === "visit";
     $("#visit-fields").hidden = !visit; $("#other-fields").hidden = visit;
-    $("#event-name").required = visit; $("#event-title").required = !visit;
+    $("#event-name").required = visit; $("#event-phone").required = visit; $("#event-title").required = !visit;
     $("#event-error").textContent = "";
   });
   $("#event-form").addEventListener("submit", submitEvent);
@@ -570,26 +775,28 @@
     $("#dayoff-modal").showModal();
   });
   $("#dayoff-all-day").addEventListener("change", () => { $("#dayoff-time-fields").hidden = $("#dayoff-all-day").checked; });
-  $("#dayoff-form").addEventListener("submit", (event) => {
+  $("#dayoff-form").addEventListener("submit", async (event) => {
     event.preventDefault(); const date = $("#dayoff-date").value, dateEnd = $("#dayoff-date-end").value, note = $("#dayoff-note").value.trim() || "Zamknięcie salonu";
     if (!date || !dateEnd || dateEnd < date) { $("#dayoff-error").textContent = "Data końcowa nie może być wcześniejsza niż początkowa."; return; }
     const dates = [];
     for (let current = fromKey(date); dateKey(current) <= dateEnd; current = addDays(current, 1)) dates.push(dateKey(current));
+    let payload;
     if ($("#dayoff-all-day").checked) {
-      const conflictDate = dates.find((day) => state.daysOff.some((item) => item.date === day) || state.events.some((item) => item.date === day && item.status !== "cancelled"));
+      const conflictDate = dates.find((day) => isClosed(fromKey(day)) || state.events.some((item) => item.date === day && item.status !== "cancelled"));
       if (conflictDate) { $("#dayoff-error").textContent = `W dniu ${formatDate(fromKey(conflictDate), { day: "numeric", month: "long" })} istnieje już zamknięcie, wizyta lub wydarzenie.`; return; }
-      dates.forEach((day) => state.daysOff.push({ id: makeId(), date: day, note }));
-      state.activity.unshift({ id: makeId(), type: "closure_added", date, dateEnd, name: note, createdAt: Date.now() });
+      payload = { kind: "closure", title: note, event_date: date, end_date: dateEnd, all_day: true, start_time: null, end_time: null };
     } else {
       const start = $("#dayoff-start").value, end = $("#dayoff-end").value;
       if (minutesOf(end) <= minutesOf(start)) { $("#dayoff-error").textContent = "Godzina końcowa musi być późniejsza niż początkowa."; return; }
       const conflict = dates.map((day) => checkConflict(day, start, end, null, "other")).find(Boolean);
       if (conflict) { $("#dayoff-error").textContent = conflict; return; }
-      const closures = dates.map((day) => ({ id: makeId(), type: "other", status: "confirmed", closure: true, date: day, start, end, name: note, service: "Zamknięcie salonu", createdAt: Date.now() }));
-      state.events.push(...closures);
-      state.activity.unshift({ id: makeId(), eventId: closures[0].id, type: "closure_added", date, dateEnd, start, end, createdAt: Date.now() });
+      payload = { kind: "closure", title: note, event_date: date, end_date: dateEnd, all_day: false, start_time: start, end_time: end };
     }
-    $("#dayoff-modal").close(); saveState("Dodano zamknięcie salonu.");
+    const { error: insertError } = await supabase.from("barber_admin_events").insert(payload);
+    if (insertError) { $("#dayoff-error").textContent = insertError.message; return; }
+    $("#dayoff-modal").close();
+    await loadRemoteState();
+    showToast("Dodano zamknięcie salonu do wspólnego kalendarza.");
   });
-  renderAll();
+  initAdminAuth();
 })();

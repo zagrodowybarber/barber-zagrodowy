@@ -8,13 +8,13 @@ const services = [
   { id: "shave", name: "Golenie", price: 40, duration: 10, time: "10 min", icon: "▱" },
   { id: "wash", name: "Mycie głowy", price: 10, duration: 0, time: "" },
   { id: "nose-wax", name: "Depilacja nosa woskiem", price: 10, duration: 5, time: "5 min", promo: "Pierwszy raz gratis" }
-
 ];
 
 let selectedServices = [];
 let selectedDate = null;
 let selectedSlot = null;
-const MAX_BOOKING_MONTH_OFFSET = 1;let monthOffset = 0;
+let monthOffset = 0;
+const MAX_BOOKING_MONTH_OFFSET = 1;
 let busySlots = [];
 let supabase = null;
 let currentUser = null;
@@ -78,7 +78,7 @@ function renderServices() {
 }
 
 function renderPrices() {
-  $("#price-list").innerHTML = services.map((service) => `<div class="price-row"><span>${service.name}${service.promo ? ` <small>(${service.promo})</small>` : ""}</span><strong>${service.price === null ? "—" : `${service.price} zł`}</strong></div>`).join("");
+  $("#price-list").innerHTML = services.map((service) => `<div class="price-row"><span>${service.name}${service.time ? ` <small class="price-duration">· ${service.time}</small>` : ""}${service.promo ? ` <small>(${service.promo})</small>` : ""}</span><strong>${service.price === null ? "—" : `${service.price} zł`}</strong></div>`).join("");
 }
 
 function formatDate(date) {
@@ -479,11 +479,19 @@ function serviceDuration() {
   return selectedServiceList().reduce((sum, service) => sum + service.duration, 0);
 }
 
+function bookingBlockDuration(duration) {
+  if (duration <= 35) return 30;
+  if (duration <= 65) return 60;
+  return Math.ceil((duration - 5) / 30) * 30;
+}
+
 function buildSlotTimes(date, duration) {
   const closingMinutes = date.getDay() === 6 ? 16 * 60 + 30 : 19 * 60;
   const openingMinutes = 10 * 60;
+  const blockDuration = bookingBlockDuration(duration);
+  const interval = blockDuration <= 30 ? 30 : 60;
   const slots = [];
-  const blockDuration = duration <= 35 ? 30 : duration <= 65 ? 60 : Math.ceil((duration - 5) / 30) * 30;  const interval = blockDuration <= 30 ? 30 : 60;  for (let minutes = openingMinutes; minutes + blockDuration <= closingMinutes; minutes += interval) {
+  for (let minutes = openingMinutes; minutes + blockDuration <= closingMinutes; minutes += interval) {
     const hours = String(Math.floor(minutes / 60)).padStart(2, "0");
     const rest = String(minutes % 60).padStart(2, "0");
     slots.push(`${hours}:${rest}`);
@@ -493,7 +501,7 @@ function buildSlotTimes(date, duration) {
 
 function overlapsBusySlot(slotTime, duration, busy) {
   const start = slotTime.split(":").reduce((hours, value) => hours * 60 + Number(value), 0);
-  const blockDuration = duration <= 35 ? 30 : duration <= 65 ? 60 : Math.ceil((duration - 5) / 30) * 30;  const end = start + blockDuration;
+  const end = start + bookingBlockDuration(duration);
   return busy.some((item) => {
     const itemTime = String(item.booking_time).slice(0, 5);
     const busyStart = itemTime.split(":").reduce((hours, value) => hours * 60 + Number(value), 0);
@@ -607,30 +615,64 @@ $("#demo-confirm").addEventListener("click", async () => {
   await refreshAccountPanel();
 });
 
+const galleryImages = [...document.querySelectorAll(".gallery-grid img")];
+if (galleryImages.length) {
+  const lightbox = document.createElement("div");
+  lightbox.className = "gallery-lightbox";
+  lightbox.hidden = true;
+  lightbox.setAttribute("role", "dialog");
+  lightbox.setAttribute("aria-modal", "true");
+  lightbox.setAttribute("aria-label", "Podgląd zdjęcia z galerii");
+  lightbox.innerHTML = `<button class="gallery-lightbox-back" type="button" aria-label="Wróć do galerii">← <span>Powrót</span></button><button class="gallery-lightbox-arrow gallery-lightbox-prev" type="button" aria-label="Poprzednie zdjęcie">‹</button><figure class="gallery-lightbox-figure"><img class="gallery-lightbox-image" alt=""><figcaption class="gallery-lightbox-count"></figcaption></figure><button class="gallery-lightbox-arrow gallery-lightbox-next" type="button" aria-label="Następne zdjęcie">›</button>`;
+  document.body.append(lightbox);
+
+  const lightboxImage = lightbox.querySelector(".gallery-lightbox-image");
+  const lightboxCount = lightbox.querySelector(".gallery-lightbox-count");
+  let activeGalleryImage = 0;
+
+  const showGalleryImage = (index) => {
+    activeGalleryImage = (index + galleryImages.length) % galleryImages.length;
+    const image = galleryImages[activeGalleryImage];
+    lightboxImage.src = image.src;
+    lightboxImage.alt = image.alt;
+    lightboxCount.textContent = `${activeGalleryImage + 1} / ${galleryImages.length}`;
+    lightbox.hidden = false;
+    document.body.classList.add("gallery-lightbox-open");
+  };
+
+  const closeGallery = () => {
+    lightbox.hidden = true;
+    document.body.classList.remove("gallery-lightbox-open");
+  };
+
+  galleryImages.forEach((image, index) => {
+    image.tabIndex = 0;
+    image.setAttribute("role", "button");
+    image.setAttribute("aria-label", `Otwórz zdjęcie ${index + 1}: ${image.alt}`);
+    image.addEventListener("click", () => showGalleryImage(index));
+    image.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        showGalleryImage(index);
+      }
+    });
+  });
+
+  lightbox.querySelector(".gallery-lightbox-back").addEventListener("click", closeGallery);
+  lightbox.querySelector(".gallery-lightbox-prev").addEventListener("click", () => showGalleryImage(activeGalleryImage - 1));
+  lightbox.querySelector(".gallery-lightbox-next").addEventListener("click", () => showGalleryImage(activeGalleryImage + 1));
+  lightbox.addEventListener("click", (event) => {
+    if (event.target === lightbox) closeGallery();
+  });
+  document.addEventListener("keydown", (event) => {
+    if (lightbox.hidden) return;
+    if (event.key === "Escape") closeGallery();
+    if (event.key === "ArrowLeft") showGalleryImage(activeGalleryImage - 1);
+    if (event.key === "ArrowRight") showGalleryImage(activeGalleryImage + 1);
+  });
+}
+
 renderServices();
 renderPrices();
 setAuthMode("login");
 initSupabase();
-
-const galleryImages = [...document.querySelectorAll(".gallery-grid img")];
-if (galleryImages.length) {
-  const viewer = document.createElement("div");
-  viewer.className = "gallery-lightbox";
-  viewer.hidden = true;
-  viewer.setAttribute("role", "dialog");
-  viewer.setAttribute("aria-modal", "true");
-  viewer.setAttribute("aria-label", "Podgląd zdjęcia z galerii");
-  viewer.innerHTML = '<button class="gallery-lightbox-back" type="button">← Powrót</button><button class="gallery-lightbox-arrow gallery-lightbox-prev" aria-label="Poprzednie zdjęcie">‹</button><figure class="gallery-lightbox-figure"><img class="gallery-lightbox-image" alt=""><figcaption class="gallery-lightbox-count"></figcaption></figure><button class="gallery-lightbox-arrow gallery-lightbox-next" aria-label="Następne zdjęcie">›</button>';
-  document.body.append(viewer);
-  const image = viewer.querySelector(".gallery-lightbox-image"), count = viewer.querySelector(".gallery-lightbox-count");
-  let active = 0;
-  const show = (index) => { active = (index + galleryImages.length) % galleryImages.length; image.src = galleryImages[active].src; image.alt = galleryImages[active].alt; count.textContent = (active + 1) + " / " + galleryImages.length; viewer.hidden = false; document.body.classList.add("gallery-lightbox-open"); };
-  const close = () => { viewer.hidden = true; document.body.classList.remove("gallery-lightbox-open"); };
-  galleryImages.forEach((photo, index) => { photo.tabIndex = 0; photo.setAttribute("role", "button"); photo.addEventListener("click", () => show(index)); photo.addEventListener("keydown", (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); show(index); } }); });
-  viewer.querySelector(".gallery-lightbox-back").addEventListener("click", close);
-  viewer.querySelector(".gallery-lightbox-prev").addEventListener("click", () => show(active - 1));
-  viewer.querySelector(".gallery-lightbox-next").addEventListener("click", () => show(active + 1));
-  viewer.addEventListener("click", (event) => { if (event.target === viewer) close(); });
-  document.addEventListener("keydown", (event) => { if (viewer.hidden) return; if (event.key === "Escape") close(); if (event.key === "ArrowLeft") show(active - 1); if (event.key === "ArrowRight") show(active + 1); });
-}
-

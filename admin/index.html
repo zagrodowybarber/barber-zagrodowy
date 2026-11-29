@@ -5,10 +5,26 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101214">
   <title>Panel barbera — Barber Zagrodowy</title>
-  <link rel="stylesheet" href="panel.css?v=15">
-  <script src="panel.js?v=21" defer></script>
+  <link rel="stylesheet" href="panel.css?v=16">
+  <script src="../supabase-config.js?v=admin-1"></script>
+  <script src="panel.js?v=22" defer></script>
 </head>
-<body>
+<body class="auth-pending">
+  <main class="admin-login" id="admin-login">
+    <section class="admin-login-card">
+      <p class="admin-login-kicker">BARBER ZAGRODOWY</p>
+      <h1>Panel barbera</h1>
+      <p class="admin-login-copy">Zaloguj się adresem e-mail barbera, aby zobaczyć wspólny kalendarz rezerwacji.</p>
+      <form id="admin-login-form" class="admin-login-form">
+        <label class="field-label">E-mail<input id="admin-email" type="email" value="zagrodowybarber@gmail.com" autocomplete="username" required></label>
+        <label class="field-label">Hasło<input id="admin-password" type="password" autocomplete="current-password" minlength="8" required></label>
+        <p class="admin-auth-message" id="admin-auth-message" role="status" aria-live="polite"></p>
+        <button class="primary-button full-button" id="admin-login-submit" type="submit">Zaloguj się</button>
+        <button class="outline-button full-button" id="admin-signup" type="button">Utwórz konto barbera</button>
+      </form>
+      <p class="admin-login-footnote">Dostęp mają tylko konta zatwierdzone dla salonu.</p>
+    </section>
+  </main>
   <div class="app-frame">
     <aside class="sidebar">
       <a class="brand" href="#pulpit" aria-label="Barber Zagrodowy — panel">
@@ -28,6 +44,7 @@
           <p class="breadcrumbs">BARBER ZAGRODOWY <span>/</span> <span id="crumb-current">PULPIT</span></p>
           <h1 id="page-title">Aktualizacje</h1>
         </div>
+        <button class="outline-button admin-signout" id="admin-signout" type="button">Wyloguj</button>
       </header>
 
       <section class="page active" id="page-dashboard" data-title="Aktualizacje">
@@ -78,7 +95,7 @@
     <p class="eyebrow">KALENDARZ</p><h2 id="event-modal-title">Dodaj wydarzenie</h2>
     <form id="event-form" class="modal-form">
       <label class="field-label">Rodzaj wpisu<select id="event-type"><option value="visit">Wizyta</option><option value="other">Inne wydarzenie</option></select></label>
-      <div id="visit-fields"><label class="field-label">Imię i nazwisko<input id="event-name" maxlength="90" placeholder="np. Jan Kowalski" required></label><label class="field-label">Usługa<select id="event-service"></select></label></div>
+      <div id="visit-fields"><label class="field-label">Imię i nazwisko<input id="event-name" maxlength="90" placeholder="np. Jan Kowalski" required></label><label class="field-label">Telefon<input id="event-phone" type="tel" maxlength="30" autocomplete="tel" placeholder="np. 505 000 000" required></label><label class="field-label">Usługa<select id="event-service"></select></label></div>
       <div id="other-fields" hidden><label class="field-label">Tytuł wydarzenia<input id="event-title" maxlength="90" placeholder="np. Dzień wolny"></label></div>
       <label class="field-label">Data<input id="event-date" type="date" required></label>
       <div class="time-fields"><div><span class="field-caption">Od</span><div class="time-wheel" data-wheel="event-start"></div><input id="event-start" type="hidden"></div><div class="time-separator">—</div><div><span class="field-caption">Do</span><div class="time-wheel" data-wheel="event-end"></div><input id="event-end" type="hidden"></div></div>

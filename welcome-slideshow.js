@@ -14,9 +14,19 @@ if (carousel && slides.length > 1 && dots.length === slides.length) {
       else dot.removeAttribute("aria-current");
     });
   };
-  carousel.querySelectorAll("[data-slide-step]").forEach((button) => button.addEventListener("click", () => showSlide(activeSlide + Number(button.dataset.slideStep))));
-  dots.forEach((dot) => dot.addEventListener("click", () => showSlide(Number(dot.dataset.slideTo))));
+
+  carousel.querySelectorAll("[data-slide-step]").forEach((button) => {
+    button.addEventListener("click", () => {
+      showSlide(activeSlide + Number(button.dataset.slideStep));
+    });
+  });
+  dots.forEach((dot) => dot.addEventListener("click", () => {
+    showSlide(Number(dot.dataset.slideTo));
+  }));
+
   if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-    window.setInterval(() => { if (!document.hidden) showSlide(activeSlide + 1); }, 3000);
+    window.setInterval(() => {
+      if (!document.hidden) showSlide(activeSlide + 1);
+    }, 3000);
   }
 }
