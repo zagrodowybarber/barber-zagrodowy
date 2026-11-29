@@ -15,7 +15,7 @@ let selectedDate = null;
 let selectedSlot = null;
 let monthOffset = 0;
 const MAX_BOOKING_MONTH_OFFSET = 1;
-let busySlots = [];
+let busySlots = []; let closedDateCache = new Map(), loadingClosureMonths = new Set();
 let supabase = null;
 let currentUser = null;
 let authMode = "login";
@@ -427,9 +427,9 @@ $("#edit-date").addEventListener("click", () => {
   showView("calendar");
 });
 
-function renderCalendar() {
+function fetchClosedDates(month, monthKey){if(!supabase||loadingClosureMonths.has(monthKey))return;loadingClosureMonths.add(monthKey);const startDate=toDateKey(month),endDate=toDateKey(new Date(month.getFullYear(),month.getMonth()+1,0));supabase.rpc("get_barber_closed_dates",{p_start_date:startDate,p_end_date:endDate}).then(({data,error})=>{if(error)throw error;closedDateCache.set(monthKey,new Set((data||[]).map(row=>row.closed_date)));}).catch(error=>{console.error("Could not load closed booking days",error);closedDateCache.set(monthKey,new Set());}).finally(()=>{loadingClosureMonths.delete(monthKey);const currentKey=toDateKey(new Date(new Date().getFullYear(),new Date().getMonth()+monthOffset,1)).slice(0,7);if(currentKey===monthKey)renderCalendar();});} function renderCalendar() {
   const now = new Date();
-  const month = new Date(now.getFullYear(), now.getMonth() + monthOffset, 1);
+  const month = new Date(now.getFullYear(), now.getMonth() + monthOffset, 1); const monthKey = toDateKey(month).slice(0, 7); const closedDates = closedDateCache.get(monthKey); if (closedDates === undefined) fetchClosedDates(month, monthKey);
   $("#month-label").textContent = month.toLocaleDateString("pl-PL", { month: "long", year: "numeric" });
   $("#prev-month").disabled = monthOffset === 0;
   $("#next-month").disabled = monthOffset >= MAX_BOOKING_MONTH_OFFSET;
@@ -445,7 +445,7 @@ function renderCalendar() {
     button.textContent = day;
     const past = date < new Date(now.getFullYear(), now.getMonth(), now.getDate());
     const sunday = date.getDay() === 0;
-    button.disabled = past || sunday;
+    const barberClosed = closedDates?.has(toDateKey(date)) ?? false; button.disabled = past || sunday || barberClosed || closedDates === undefined;
     button.className = `${button.disabled ? "" : "available"}${selectedDate && toDateKey(date) === toDateKey(selectedDate) ? " selected" : ""}`;
     button.setAttribute("aria-label", formatDate(date));
     button.addEventListener("click", () => {
@@ -489,7 +489,7 @@ function buildSlotTimes(date, duration) {
   const closingMinutes = date.getDay() === 6 ? 16 * 60 + 30 : 19 * 60;
   const openingMinutes = 10 * 60;
   const blockDuration = bookingBlockDuration(duration);
-  const interval = blockDuration <= 30 ? 30 : 60;
+  const interval = 30;
   const slots = [];
   for (let minutes = openingMinutes; minutes + blockDuration <= closingMinutes; minutes += interval) {
     const hours = String(Math.floor(minutes / 60)).padStart(2, "0");
