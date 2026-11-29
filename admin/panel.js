@@ -137,7 +137,13 @@
         const email = $("#admin-email").value.trim().toLowerCase();
         const password = $("#admin-password").value;
         const { data, error } = await supabase.auth.signInWithPassword({ email, password });
-        if (error) { authMessage(error.message); return; }
+        if (error) {
+          if (error.code === "invalid_credentials" || /invalid login credentials/i.test(error.message || "")) {
+            $("#admin-password").value = "";
+            authMessage("Nieprawidłowy e-mail lub hasło. Jeśli hasło uzupełniło się automatycznie, wpisz aktualne ręcznie.");
+          } else authMessage(error.message);
+          return;
+        }
         try {
           if (!(await requireAdmin())) throw new Error("To konto nie ma dostępu do panelu barbera.");
           authMessage("");
