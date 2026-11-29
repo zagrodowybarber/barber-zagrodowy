@@ -782,7 +782,7 @@
     for (let current = fromKey(date); dateKey(current) <= dateEnd; current = addDays(current, 1)) dates.push(dateKey(current));
     let payload;
     if ($("#dayoff-all-day").checked) {
-      const conflictDate = dates.find((day) => isClosed(fromKey(day)) || state.events.some((item) => item.date === day && item.status !== "cancelled"));
+      const conflictDate = dates.find((day) => state.daysOff.some((item) => item.date <= day && (item.dateEnd || item.date) >= day) || state.events.some((item) => item.date === day && item.status !== "cancelled"));
       if (conflictDate) { $("#dayoff-error").textContent = `W dniu ${formatDate(fromKey(conflictDate), { day: "numeric", month: "long" })} istnieje już zamknięcie, wizyta lub wydarzenie.`; return; }
       payload = { kind: "closure", title: note, event_date: date, end_date: dateEnd, all_day: true, start_time: null, end_time: null };
     } else {
