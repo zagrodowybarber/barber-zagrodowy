@@ -3,8 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#101214">
+  <meta name="theme-color" content="#000000">
   <title>Panel barbera — Barber Zagrodowy</title>
+  <link rel="icon" type="image/svg+xml" sizes="any" href="../favicon.svg?v=2">
+  <link rel="shortcut icon" href="../favicon.svg?v=2">
+  <link rel="mask-icon" href="../favicon.svg?v=2" color="#000000">
   <link rel="stylesheet" href="panel.css?v=17">
   <script src="../supabase-config.js?v=admin-1"></script>
   <script src="panel.js?v=25" defer></script>
@@ -34,103 +37,3 @@
       <nav class="main-nav" aria-label="Nawigacja panelu">
         <button class="nav-link active" data-page="dashboard" aria-label="Aktualizacje"><span class="nav-symbol">▤</span><span class="nav-full">Aktualizacje</span><span class="nav-short">Aktual.</span></button>
         <button class="nav-link" data-page="calendar" aria-label="Kalendarz"><span class="nav-symbol">▣</span><span class="nav-full">Kalendarz</span><span class="nav-short">Kalendarz</span></button>
-        <button class="nav-link" data-page="events" aria-label="Wydarzenia"><span class="nav-symbol">◷</span><span class="nav-full">Wydarzenia</span><span class="nav-short">Wydarzenia</span></button>
-      </nav>
-    </aside>
-
-    <main class="main-area">
-      <header class="topbar">
-        <div>
-          <p class="breadcrumbs">BARBER ZAGRODOWY <span>/</span> <span id="crumb-current">PULPIT</span></p>
-          <h1 id="page-title">Aktualizacje</h1>
-        </div>
-        <button class="outline-button admin-signout" id="admin-signout" type="button">Wyloguj</button>
-      </header>
-
-      <section class="page active" id="page-dashboard" data-title="Aktualizacje">
-          <section class="activity-panel updates-only">
-            <div class="activity-list" id="activity-list"></div>
-          </section>
-      </section>
-
-      <section class="page" id="page-calendar" data-title="Kalendarz">
-        <div class="calendar-toolbar panel">
-          <button class="month-back" id="month-back" type="button" hidden aria-label="Wróć do widoku miesiąca"><span aria-hidden="true">‹</span><span id="month-back-label"></span></button>
-          <div class="month-select">
-            <button class="icon-button" id="month-prev" aria-label="Poprzedni miesiąc">‹</button>
-            <div><h2 id="month-label"></h2></div>
-            <button class="icon-button" id="month-next" aria-label="Następny miesiąc">›</button>
-          </div>
-        </div>
-
-        <div class="calendar-layout">
-          <section class="panel month-panel">
-            <div class="month-grid-head"><span>Pn</span><span>Wt</span><span>Śr</span><span>Cz</span><span>Pt</span><span>So</span><span>Nd</span></div>
-            <div class="month-grid" id="month-grid"></div>
-          </section>
-
-          <section class="panel agenda-panel" hidden>
-            <div class="agenda-header">
-              <div><p class="eyebrow">PLAN TYGODNIA</p><h2 id="selected-date-label"></h2></div>
-              <div class="week-controls"><button class="icon-button small-button" id="week-prev" aria-label="Poprzedni tydzień">‹</button><button class="icon-button small-button" id="week-next" aria-label="Następny tydzień">›</button></div>
-            </div>
-            <div class="week-strip" id="week-strip"></div>
-            <div class="agenda-summary"><span id="agenda-count">0 wydarzeń</span></div>
-            <div class="day-events" id="day-events"></div>
-          </section>
-        </div>
-        <button class="fab" id="add-visit-calendar" type="button" hidden><span>＋</span><span>Dodaj wizytę</span></button>
-      </section>
-
-      <section class="page" id="page-events" data-title="Wydarzenia">
-        <div class="page-intro events-intro"><div><p class="eyebrow">PLAN SALONU</p><h2>Wydarzenia</h2><p>Dodawaj wizyty oraz zamknięcia salonu.</p></div><div class="events-actions"><button class="outline-button" id="add-visit-events" type="button">＋ Dodaj wizytę</button><button class="primary-button" id="add-day-off" type="button">＋ Dodaj zamknięcie</button></div></div>
-        <section class="panel days-off-panel"><div class="panel-heading"><div><p class="eyebrow">ZAPLANOWANE</p><h2>Zamknięcia salonu</h2></div></div><div id="closures-list" class="days-off-list"></div></section>
-      </section>
-
-    </main>
-  </div>
-
-  <dialog class="modal" id="event-modal" aria-labelledby="event-modal-title">
-    <form method="dialog" class="modal-close-form"><button class="modal-close" aria-label="Zamknij">×</button></form>
-    <p class="eyebrow">KALENDARZ</p><h2 id="event-modal-title">Dodaj wydarzenie</h2>
-    <form id="event-form" class="modal-form">
-      <label class="field-label">Rodzaj wpisu<select id="event-type"><option value="visit">Wizyta</option><option value="other">Inne wydarzenie</option></select></label>
-      <div id="visit-fields"><label class="field-label">Imię i nazwisko<input id="event-name" maxlength="90" placeholder="np. Jan Kowalski" required></label><label class="field-label">Telefon<input id="event-phone" type="tel" maxlength="30" autocomplete="tel" placeholder="np. 505 000 000" required></label><label class="field-label">Usługa<select id="event-service"></select></label></div>
-      <div id="other-fields" hidden><label class="field-label">Tytuł wydarzenia<input id="event-title" maxlength="90" placeholder="np. Dzień wolny"></label></div>
-      <label class="field-label">Data<input id="event-date" type="date" required></label>
-      <div class="time-fields"><div><span class="field-caption">Od</span><div class="time-wheel" data-wheel="event-start"></div><input id="event-start" type="hidden"></div><div class="time-separator">—</div><div><span class="field-caption">Do</span><div class="time-wheel" data-wheel="event-end"></div><input id="event-end" type="hidden"></div></div>
-      <p class="form-error" id="event-error" role="alert"></p>
-      <button class="primary-button full-button" type="submit">Dodaj do kalendarza</button>
-    </form>
-  </dialog>
-
-  <dialog class="modal detail-modal" id="detail-modal" aria-labelledby="detail-title">
-    <form method="dialog" class="modal-close-form"><button class="modal-close" aria-label="Zamknij">×</button></form>
-    <p class="eyebrow" id="detail-type-label">SZCZEGÓŁY</p><h2 id="detail-title"></h2><div id="detail-body" class="detail-body"></div>
-    <div class="change-action-group" id="change-action-group" hidden>
-      <button class="outline-button change-toggle" id="change-toggle" type="button" aria-expanded="false">Wprowadź zmiany <span aria-hidden="true">⌄</span></button>
-      <div class="change-actions" id="change-actions" hidden></div>
-    </div>
-    <div class="detail-actions" id="detail-actions"></div>
-    <form id="reschedule-form" class="reschedule-form" hidden>
-      <label class="field-label">Nowa data<input id="reschedule-date" type="date" required></label>
-      <div class="time-fields"><div><span class="field-caption">Od</span><div class="time-wheel" data-wheel="reschedule-start"></div><input id="reschedule-start" type="hidden"></div><div class="time-separator">—</div><div><span class="field-caption">Do</span><div class="time-wheel" data-wheel="reschedule-end"></div><input id="reschedule-end" type="hidden"></div></div>
-      <p class="form-error" id="reschedule-error" role="alert"></p><button class="primary-button full-button" type="submit">Zapisz nowy termin</button>
-    </form>
-  </dialog>
-
-  <dialog class="modal cancel-confirm-modal" id="cancel-confirm-modal" aria-labelledby="cancel-confirm-title">
-    <p class="eyebrow">POTWIERDZENIE</p><h2 id="cancel-confirm-title">Anulować rezerwację?</h2>
-    <p class="cancel-confirm-copy" id="cancel-confirm-copy"></p>
-    <div class="cancel-confirm-actions"><button class="outline-button" id="cancel-confirm-back" type="button">Wróć</button><button class="cancel-confirm-accept" id="cancel-confirm-accept" type="button">Potwierdź anulowanie</button></div>
-  </dialog>
-
-  <dialog class="modal" id="dayoff-modal" aria-labelledby="dayoff-title">
-    <form method="dialog" class="modal-close-form"><button class="modal-close" aria-label="Zamknij">×</button></form>
-    <p class="eyebrow">WYDARZENIA</p><h2 id="dayoff-title">Dodaj zamknięcie</h2>
-    <form id="dayoff-form" class="modal-form"><div class="date-range-fields"><label class="field-label">Od dnia<input type="date" id="dayoff-date" required></label><label class="field-label">Do dnia<input type="date" id="dayoff-date-end" required></label></div><label class="dayoff-all-day"><input type="checkbox" id="dayoff-all-day" checked><span>Zamknięcie przez cały dzień</span></label><div id="dayoff-time-fields" class="time-fields" hidden><div><span class="field-caption">Od</span><div class="time-wheel" data-wheel="dayoff-start"></div><input id="dayoff-start" type="hidden"></div><div class="time-separator">—</div><div><span class="field-caption">Do</span><div class="time-wheel" data-wheel="dayoff-end"></div><input id="dayoff-end" type="hidden"></div></div><label class="field-label">Opis<input id="dayoff-note" maxlength="80" placeholder="np. Zamknięte"></label><p class="form-error" id="dayoff-error" role="alert"></p><button class="primary-button full-button" type="submit">Zapisz zamknięcie</button></form>
-  </dialog>
-
-  <div class="toast" id="toast" role="status" aria-live="polite"></div>
-</body>
-</html>
