@@ -6,7 +6,7 @@ const services = [
   { id: "combo", name: "Strzyżenie combo", price: 120, duration: 60, time: "60 min", icon: "✂" },
   { id: "brows", name: "Regulacja brwi", price: 10, duration: 5, time: "5 min" },
   { id: "shave", name: "Golenie", price: 40, duration: 10, time: "10 min", icon: "▱" },
-  { id: "wash", name: "Mycie głowy", price: 10, duration: 0, time: "" },
+  { id: "wash", name: "Mycie głowy", price: 10, duration: 5, time: "5 min" },
   { id: "nose-wax", name: "Depilacja nosa woskiem", price: 10, duration: 5, time: "5 min", promo: "Pierwszy raz gratis" }
 ];
 
@@ -55,7 +55,8 @@ function updateSummary() {
   const hasUnknownPrice = chosen.some((service) => service.price === null);
   const price = chosen.reduce((sum, service) => sum + (service.price ?? 0), 0);
   const duration = chosen.reduce((sum, service) => sum + service.duration, 0);
-  $("#summary-total").textContent = `${hasUnknownPrice ? "—" : `${price} zł`} · ${duration} min`;
+  const bookingDuration = chosen.length ? bookingBlockDuration(duration) : null;
+  $("#summary-total").textContent = `${hasUnknownPrice ? "—" : `${price} zł`}${bookingDuration ? ` · ${bookingDuration} min` : ""}`;
   $("#summary-label").textContent = chosen.length ? `${chosen.length} wybranych usług` : "Wybierz przynajmniej jedną usługę";
   $("#to-calendar").disabled = !chosen.length;
 }
@@ -67,7 +68,7 @@ function renderServices() {
     const row = document.createElement("button");
     row.type = "button";
     row.className = `service-row${selectedServices.includes(index) ? " selected" : ""}`;
-    row.innerHTML = `<div class="service-info"><strong>${service.name}</strong><small>${service.price === null ? "—" : `${service.price} zł`}${service.time ? ` · ${service.time}` : ""}${service.promo ? ` · ${service.promo}` : ""}</small></div><div class="check">${selectedServices.includes(index) ? "✓" : ""}</div>`;
+    row.innerHTML = `<div class="service-info"><strong>${service.name}</strong><small>${service.price === null ? "—" : `${service.price} zł`}${service.promo ? ` · ${service.promo}` : ""}</small></div><div class="check">${selectedServices.includes(index) ? "✓" : ""}</div>`;
     row.addEventListener("click", () => {
       selectedServices = selectedServices.includes(index) ? selectedServices.filter((item) => item !== index) : [...selectedServices, index];
       renderServices();
@@ -78,7 +79,7 @@ function renderServices() {
 }
 
 function renderPrices() {
-  $("#price-list").innerHTML = services.map((service) => `<div class="price-row"><span>${service.name}${service.time ? ` <small class="price-duration">· ${service.time}</small>` : ""}${service.promo ? ` <small>(${service.promo})</small>` : ""}</span><strong>${service.price === null ? "—" : `${service.price} zł`}</strong></div>`).join("");
+  $("#price-list").innerHTML = services.map((service) => `<div class="price-row"><span>${service.name}${service.promo ? ` <small>(${service.promo})</small>` : ""}</span><strong>${service.price === null ? "—" : `${service.price} zł`}</strong></div>`).join("");
 }
 
 function formatDate(date) {
@@ -102,6 +103,7 @@ async function getMyBookings() {
     .from("barber_bookings")
     .select("id, booking_date, booking_time, duration_minutes, price_pln, services, status, created_at")
     .eq("customer_user_id", currentUser.id)
+    .neq("status", "cancelled")
     .order("booking_date", { ascending: false })
     .order("booking_time", { ascending: false })
     .limit(10);
@@ -115,9 +117,9 @@ function bookingHasNotEnded(booking) {
   return end > Date.now();
 }
 
-async function hasActiveUpcomingBooking() {
+async function getActiveUpcomingBookings() {
   const bookings = await getMyBookings();
-  return bookings.find(bookingHasNotEnded) ?? null;
+  return bookings.filter(bookingHasNotEnded);
 }
 
 function renderAccountBookings(bookings) {
@@ -138,10 +140,7 @@ function renderAccountBookings(bookings) {
     const serviceNames = Array.isArray(booking.services) ? booking.services.map((item) => item.name).join(", ") : "Usługi";
     const details = document.createElement("p");
     details.textContent = serviceNames;
-    const status = document.createElement("small");
-    const statusLabels = { pending: "Oczekuje na potwierdzenie salonu", confirmed: "Potwierdzona", cancelled: "Anulowana", completed: "Zakończona" };
-    status.textContent = statusLabels[booking.status] ?? booking.status;
-    card.append(title, details, status);
+    card.append(title, details);
 
     if (bookingHasNotEnded(booking)) {
       const cancelButton = document.createElement("button");
@@ -187,8 +186,7 @@ async function refreshAccountPanel() {
   const name = metadata.full_name ?? "";
   const phone = metadata.phone ?? "";
   $("#profile-email").textContent = currentUser.email ?? "";
-  $("#profile-name").textContent = name || "Uzupełnij dane kontaktowe poniżej";
-  $("#profile-edit-name").value = name;
+  $("#profile-name").textContent = name;
   $("#profile-edit-phone").value = phone;
 
   try {
@@ -323,7 +321,9 @@ $("#resend-confirmation").addEventListener("click", async () => {
 $("#profile-edit-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   if (!supabase || !currentUser) return;
-  const { error } = await supabase.auth.updateUser({ data: { full_name: $("#profile-edit-name").value.trim(), phone: $("#profile-edit-phone").value.trim() } });
+  const phone = $("#profile-edit-phone").value.trim();
+  if (phone.length < 7) return setMessage($("#profile-message"), "Wpisz prawidłowy numer telefonu.", "error");
+  const { error } = await supabase.auth.updateUser({ data: { phone } });
   if (error) return setMessage($("#profile-message"), error.message, "error");
   const { data } = await supabase.auth.getUser();
   currentUser = data.user;
@@ -407,10 +407,10 @@ $("#to-calendar").addEventListener("click", async () => {
 async function continueToCalendar() {
   if (!supabase || !currentUser) return;
   try {
-    const booking = await hasActiveUpcomingBooking();
-    if (booking) {
+    const bookings = await getActiveUpcomingBookings();
+    if (bookings.length >= 3) {
       showView("profile");
-      setMessage($("#profile-message"), "Masz już jedną aktywną rezerwację. Odwołaj ją albo poczekaj do wizyty, aby wybrać kolejny termin.");
+      setMessage($("#profile-message"), "Masz już 3 aktywne rezerwacje. Anuluj jedną albo poczekaj na wizytę, aby wybrać kolejny termin.");
       return;
     }
     monthOffset = 0;
@@ -566,8 +566,9 @@ $("#to-confirm").addEventListener("click", () => {
   const hasUnknownPrice = chosen.some((service) => service.price === null);
   const price = chosen.reduce((sum, service) => sum + (service.price ?? 0), 0);
   const duration = serviceDuration();
+  const bookingDuration = bookingBlockDuration(duration);
   const summary = $("#confirmation-summary");
-  summary.innerHTML = `<h2>Twoja wizyta</h2><p><strong>Usługi:</strong> ${chosen.map((service) => service.name).join(", ")}</p><p><strong>Data:</strong> ${selectedDate.toLocaleDateString("pl-PL")}</p><p><strong>Godzina:</strong> ${selectedSlot}</p><p><strong>Czas:</strong> ${duration} min</p><p><strong>Cena:</strong> ${hasUnknownPrice ? "—" : `${price} zł`}</p><p class="muted">Masz jedną aktywną rezerwację naraz. Po odbyciu albo anulowaniu wizyty możesz wybrać kolejny termin.</p>`;
+  summary.innerHTML = `<h2>Twoja wizyta</h2><p><strong>Usługi:</strong> ${chosen.map((service) => service.name).join(", ")}</p><p><strong>Data:</strong> ${selectedDate.toLocaleDateString("pl-PL")}</p><p><strong>Godzina:</strong> ${selectedSlot}</p><p><strong>Czas rezerwacji:</strong> ${bookingDuration} min</p><p><strong>Cena:</strong> ${hasUnknownPrice ? "—" : `${price} zł`}</p>`;
   clearBookingMessage();
   $("#demo-confirm").disabled = false;
   $("#demo-confirm").textContent = "Zarezerwuj wizytę";
@@ -606,8 +607,7 @@ $("#demo-confirm").addEventListener("click", async () => {
     return;
   }
 
-  const bookingId = typeof data === "string" ? data : data?.id;
-  $("#confirmation-summary").insertAdjacentHTML("beforeend", `<p class="booking-success"><strong>Rezerwacja zapisana.</strong></p><p>Kod wizyty: <strong>${String(bookingId ?? "").slice(0, 8).toUpperCase()}</strong></p><p>Status: oczekuje na potwierdzenie salonu.</p>`);
+  $("#confirmation-summary").insertAdjacentHTML("beforeend", `<p class="booking-success"><strong>Rezerwacja zapisana.</strong></p>`);
   button.textContent = "Wizyta zarezerwowana";
   button.disabled = true;
   $("#edit-booking-actions").hidden = true;
@@ -672,6 +672,27 @@ if (galleryImages.length) {
   });
 }
 
+function enablePullToRefresh() {
+  let startY = null;
+  let armed = false;
+  const scrollTop = () => Math.max(window.scrollY, document.documentElement.scrollTop, document.body.scrollTop);
+  window.addEventListener("touchstart", (event) => {
+    startY = event.touches.length === 1 && scrollTop() <= 0 ? event.touches[0].clientY : null;
+    armed = false;
+  }, { passive: true });
+  window.addEventListener("touchmove", (event) => {
+    if (startY === null || event.touches.length !== 1) return;
+    armed = event.touches[0].clientY - startY >= 96;
+  }, { passive: true });
+  window.addEventListener("touchend", () => {
+    if (armed && scrollTop() <= 0) window.location.reload();
+    startY = null;
+    armed = false;
+  }, { passive: true });
+  window.addEventListener("touchcancel", () => { startY = null; armed = false; }, { passive: true });
+}
+
+enablePullToRefresh();
 renderServices();
 renderPrices();
 setAuthMode("login");

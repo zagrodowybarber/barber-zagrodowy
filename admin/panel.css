@@ -583,3 +583,13 @@ body.auth-pending .app-frame{display:none}
 .topbar{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .admin-signout{flex:0 0 auto;min-height:38px}
 @media(max-width:560px){.admin-login{padding:16px}.admin-login-card{border-radius:18px}.admin-login-card h1{font-size:25px}.admin-signout{min-height:36px;padding-inline:10px}}
+
+/* Keep notification content in its own lines on narrow screens. */
+html,body{overscroll-behavior-y:contain}
+.activity-copy{min-width:0}
+.activity-name-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:8px;min-width:0}
+.activity-open-details{min-width:0;overflow-wrap:anywhere;white-space:normal;line-height:1.3}
+.activity-calendar-link{justify-self:end;white-space:nowrap;line-height:1.3}
+.activity-details{display:grid;gap:2px;min-width:0;overflow-wrap:anywhere}
+.activity-date,.activity-time{display:block;min-width:0}
+@media(max-width:560px){.activity-name-row{grid-template-columns:minmax(0,1fr) auto;gap:6px}.activity-calendar-link{font-size:12px}.activity-open-details{font-size:15px}.activity-date,.activity-time{font-size:15px;line-height:1.35}}

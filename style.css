@@ -989,4 +989,15 @@ body:after{display:none!important}.app-shell:after{content:'';display:block;posi
 .price-duration{font-size:12px;font-weight:500;opacity:.78;white-space:nowrap}
 @media(max-width:520px){.gallery-lightbox{grid-template-columns:40px minmax(0,1fr) 40px;gap:6px;padding-left:7px;padding-right:7px}.gallery-lightbox-image{max-width:100%;max-height:calc(100dvh - 145px);border-radius:12px}.gallery-lightbox-arrow{width:38px;height:38px;font-size:26px}.price-duration{display:inline-block}}
 
+/* Compact customer phone edit, iOS-safe form sizing and pull-to-refresh scrolling. */
+html,body{overscroll-behavior-y:contain}
+.auth-field input{font-size:16px}
+.account-edit-details{margin:10px 0 16px;padding:0 15px;border:1px solid rgba(255,255,255,.2);border-radius:18px;background:rgba(215,230,233,.12);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+.account-edit-details summary{min-height:52px;display:flex;align-items:center;cursor:pointer;font-size:14px;font-weight:700;list-style:none}
+.account-edit-details summary::-webkit-details-marker{display:none}
+.account-edit-details summary::after{content:"＋";margin-left:auto;color:rgba(255,255,255,.75);font-size:18px}
+.account-edit-details[open] summary::after{content:"−"}
+.account-edit-details .auth-form{padding-bottom:14px}
+.account-edit-details .form-message{margin:0 0 12px}
+
 

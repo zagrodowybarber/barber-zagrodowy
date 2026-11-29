@@ -215,7 +215,7 @@
         { name: "Strzyżenie combo", price: 120, duration: 60, active: true },
         { name: "Regulacja brwi", price: 10, duration: 5, active: true },
         { name: "Golenie", price: 40, duration: 10, active: true },
-        { name: "Mycie głowy", price: 10, duration: 0, active: true },
+        { name: "Mycie głowy", price: 10, duration: 5, active: true },
         { name: "Depilacja nosa woskiem", price: 10, duration: 5, active: true }
       ],
       hours: weekdayLong.map((name, index) => ({ name, open: index < 6, start: "10:00", end: index === 5 ? "16:30" : "19:00" })),
@@ -343,8 +343,8 @@
       const eventDate = event?.date || item.date;
       const rangeEnd = item.dateEnd || event?.dateEnd;
       const dateRange = eventDate ? (rangeEnd && rangeEnd !== eventDate ? `${formatDate(fromKey(eventDate), { day: "numeric", month: "long" })}–${formatDate(fromKey(rangeEnd), { day: "numeric", month: "long" })}` : formatDate(fromKey(eventDate), { day: "numeric", month: "long" })) : "";
-      const when = event ? `${dateRange} · ${event.start}–${event.end}` : eventDate ? `${dateRange}${item.start ? ` · ${item.start}–${item.end}` : " · cały dzień"}` : "Wpis nie jest już w kalendarzu";
-      button.innerHTML = `<span class="activity-icon ${item.type}" aria-hidden="true">${copy.icon}</span><span class="activity-copy"><strong class="activity-title">${escapeHtml(copy.title)}</strong><span class="activity-name-row"><button class="activity-open-details" type="button" ${event ? "" : "disabled"}>${escapeHtml(name)}</button>${eventDate ? '<button class="activity-calendar-link" type="button">Kalendarz <span aria-hidden="true">→</span></button>' : ""}</span><span class="activity-details">${escapeHtml(when)}</span><time class="activity-meta">${timeAgo(item.createdAt)}</time></span>`;
+      const timeRange = event ? `${event.start}–${event.end}` : item.start ? `${item.start}–${item.end}` : eventDate ? "Cały dzień" : "";
+      button.innerHTML = `<span class="activity-icon ${item.type}" aria-hidden="true">${copy.icon}</span><span class="activity-copy"><strong class="activity-title">${escapeHtml(copy.title)}</strong><span class="activity-name-row"><button class="activity-open-details" type="button" ${event ? "" : "disabled"}>${escapeHtml(name)}</button>${eventDate ? '<button class="activity-calendar-link" type="button">Kalendarz <span aria-hidden="true">→</span></button>' : ""}</span><span class="activity-details"><span class="activity-date">${escapeHtml(dateRange || (eventDate ? "" : "Wpis nie jest już w kalendarzu"))}</span>${timeRange ? `<span class="activity-time">${escapeHtml(timeRange)}</span>` : ""}</span><time class="activity-meta">${timeAgo(item.createdAt)}</time></span>`;
       button.addEventListener("click", (click) => {
         if (click.target.closest("button")) return;
         if (event) openDetails(event.id);
@@ -798,5 +798,26 @@
     await loadRemoteState();
     showToast("Dodano zamknięcie salonu do wspólnego kalendarza.");
   });
+  function enablePullToRefresh() {
+    let startY = null;
+    let armed = false;
+    const scrollTop = () => Math.max(window.scrollY, document.documentElement.scrollTop, document.body.scrollTop);
+    window.addEventListener("touchstart", (event) => {
+      startY = event.touches.length === 1 && scrollTop() <= 0 ? event.touches[0].clientY : null;
+      armed = false;
+    }, { passive: true });
+    window.addEventListener("touchmove", (event) => {
+      if (startY === null || event.touches.length !== 1) return;
+      armed = event.touches[0].clientY - startY >= 96;
+    }, { passive: true });
+    window.addEventListener("touchend", () => {
+      if (armed && scrollTop() <= 0) window.location.reload();
+      startY = null;
+      armed = false;
+    }, { passive: true });
+    window.addEventListener("touchcancel", () => { startY = null; armed = false; }, { passive: true });
+  }
+
+  enablePullToRefresh();
   initAdminAuth();
 })();

@@ -16,7 +16,7 @@ values
   ('combo', 'Strzyżenie combo', 60, 120, true),
   ('brows', 'Regulacja brwi', 5, 10, true),
   ('shave', 'Golenie', 10, 40, true),
-  ('wash', 'Mycie głowy', 0, 10, true),
+  ('wash', 'Mycie głowy', 5, 10, true),
   ('nose-wax', 'Depilacja nosa woskiem', 5, 10, true),
   ('wax', 'Depilacja woskiem', 5, null, false)
 on conflict (id) do update set
@@ -44,7 +44,8 @@ create index if not exists barber_bookings_date_idx
   on public.barber_bookings (booking_date, booking_time)
   where status in ('pending', 'confirmed');
 
-create unique index if not exists barber_one_active_booking_per_customer_idx
+drop index if exists public.barber_one_active_booking_per_customer_idx;
+create index if not exists barber_active_bookings_per_customer_idx
   on public.barber_bookings (customer_user_id)
   where status in ('pending', 'confirmed');
 
@@ -146,11 +147,11 @@ begin
     and b.status in ('pending', 'confirmed')
     and (b.booking_date + b.booking_time + make_interval(mins => b.duration_minutes)) <= v_local_now;
 
-  if exists (
-    select 1 from public.barber_bookings as b
+  if (
+    select count(*) from public.barber_bookings as b
     where b.customer_user_id = v_user_id and b.status in ('pending', 'confirmed')
-  ) then
-    raise exception 'Masz już jedną aktywną przyszłą rezerwację. Odwołaj ją lub poczekaj do wizyty.' using errcode = '23505';
+  ) >= 3 then
+    raise exception 'Możesz mieć maksymalnie 3 aktywne przyszłe rezerwacje. Anuluj jedną, aby wybrać kolejny termin.' using errcode = '23505';
   end if;
 
   if p_booking_date < v_local_now::date then
