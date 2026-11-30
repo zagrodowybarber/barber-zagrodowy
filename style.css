@@ -1001,3 +1001,5 @@ html,body{overscroll-behavior-y:contain}
 .account-edit-details .form-message{margin:0 0 12px}
 
 
+
+.text-link:disabled{opacity:.55;cursor:default;text-decoration:none}
