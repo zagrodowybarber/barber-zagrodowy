@@ -606,3 +606,24 @@ html,body{overscroll-behavior-y:contain}
 .service-choice-details{display:flex;flex:1;justify-content:space-between;align-items:center;gap:10px;min-width:0;font-size:12px}
 .service-choice-details strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:550}
 .service-choice-details small{flex:none;color:#9aa6aa;font-size:10px;font-weight:400}
+
+/* Keep the manual booking dialog compact while showing several services. */
+#event-modal{width:min(92vw,390px);max-height:min(86dvh,760px);padding:20px;overscroll-behavior:contain}
+#event-modal h2{margin-bottom:10px}
+#event-modal .modal-form{gap:2px}
+#event-modal .time-fields{margin:5px 0 2px}
+#event-modal .time-wheel,#event-modal .wheel-scroll{height:118px}
+#event-modal .time-wheel::before{top:37px}
+#event-modal .wheel-scroll{padding:37px 0}
+#event-modal .service-choice-list{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+#event-modal .service-choice{min-height:52px;padding:7px 8px;gap:8px}
+#event-modal .service-choice-details{min-width:0;align-items:flex-start;flex-direction:column;gap:2px}
+#event-modal .service-choice-details strong{max-width:100%;overflow:visible;white-space:normal;line-height:1.2}
+#event-modal .service-choice-details small{font-size:9px}
+@media(max-width:560px){
+  #event-modal{width:calc(100vw - 24px);max-height:86dvh;padding:17px 15px}
+  #event-modal .service-choice-list{grid-template-columns:1fr;gap:5px}
+  #event-modal .service-choice{min-height:40px;padding:6px 9px}
+  #event-modal .service-choice-details{align-items:center;flex-direction:row;gap:8px}
+  #event-modal .service-choice-details strong{overflow:hidden;white-space:nowrap}
+}
