@@ -198,6 +198,98 @@ async function refreshAccountPanel() {
   }
 }
 
+const AUTH_EMAIL_COOLDOWN_MS = 2 * 60 * 1000;
+const AUTH_EMAIL_COOLDOWN_KEY = "barber-auth-email-cooldowns-v1";
+let authEmailCooldownTimer = null;
+let volatileCooldownEmail = "";
+let volatileCooldownUntil = 0;
+
+function authEmailCooldowns() {
+  try { return JSON.parse(localStorage.getItem(AUTH_EMAIL_COOLDOWN_KEY) || "{}"); }
+  catch { return {}; }
+}
+
+function emailCooldownUntil(email) {
+  const normalized = String(email || "").trim().toLowerCase();
+  if (!normalized) return 0;
+  const stored = Number(authEmailCooldowns()[normalized]) || 0;
+  return Math.max(stored, volatileCooldownEmail === normalized ? volatileCooldownUntil : 0);
+}
+
+function startEmailCooldown(email) {
+  const normalized = String(email || "").trim().toLowerCase();
+  if (!normalized) return;
+  const until = Date.now() + AUTH_EMAIL_COOLDOWN_MS;
+  volatileCooldownEmail = normalized;
+  volatileCooldownUntil = until;
+  try {
+    const cooldowns = authEmailCooldowns();
+    cooldowns[normalized] = until;
+    localStorage.setItem(AUTH_EMAIL_COOLDOWN_KEY, JSON.stringify(cooldowns));
+  } catch { /* Keep the cooldown for this open page if storage is unavailable. */ }
+  refreshAuthEmailCooldownButtons();
+  startAuthEmailCooldownTicker();
+}
+
+function formatCooldown(remainingMs) {
+  const totalSeconds = Math.ceil(Math.max(0, remainingMs) / 1000);
+  const minutes = String(Math.floor(totalSeconds / 60)).padStart(2, "0");
+  const seconds = String(totalSeconds % 60).padStart(2, "0");
+  return `${minutes}:${seconds}`;
+}
+
+function refreshAuthEmailCooldownButtons() {
+  const resendButton = $("#resend-confirmation");
+  const resendEmail = pendingSignupEmail || $("#auth-email").value.trim();
+  const resendRemaining = Math.max(0, emailCooldownUntil(resendEmail) - Date.now());
+  if (!resendButton.hidden) {
+    resendButton.disabled = resendRemaining > 0;
+    resendButton.textContent = resendRemaining > 0
+      ? `Wyślij ponownie za ${formatCooldown(resendRemaining)}`
+      : "Wyślij ponownie link potwierdzający";
+  }
+
+  const forgotButton = $("#forgot-password");
+  const forgotRemaining = Math.max(0, emailCooldownUntil($("#auth-email").value) - Date.now());
+  forgotButton.disabled = forgotRemaining > 0;
+  forgotButton.textContent = forgotRemaining > 0
+    ? `Reset hasła za ${formatCooldown(forgotRemaining)}`
+    : "Nie pamiętam hasła";
+}
+
+function startAuthEmailCooldownTicker() {
+  if (authEmailCooldownTimer) return;
+  authEmailCooldownTimer = window.setInterval(() => {
+    refreshAuthEmailCooldownButtons();
+    const resendButton = $("#resend-confirmation");
+    const resendEmail = pendingSignupEmail || $("#auth-email").value.trim();
+    const forgotEmail = $("#auth-email").value.trim();
+    if ((resendButton.hidden || emailCooldownUntil(resendEmail) <= Date.now())
+      && emailCooldownUntil(forgotEmail) <= Date.now()) {
+      window.clearInterval(authEmailCooldownTimer);
+      authEmailCooldownTimer = null;
+    }
+  }, 1000);
+}
+
+function isEmailCooldownActive(email) {
+  const remaining = emailCooldownUntil(email) - Date.now();
+  if (remaining <= 0) return false;
+  refreshAuthEmailCooldownButtons();
+  setMessage($("#auth-message"), `Poczekaj ${formatCooldown(remaining)}, zanim poprosisz o kolejny e-mail.`, "error");
+  startAuthEmailCooldownTicker();
+  return true;
+}
+
+function showResendConfirmation(email, startCooldown = false) {
+  if (email) pendingSignupEmail = email;
+  $("#resend-confirmation").hidden = false;
+  if (startCooldown) startEmailCooldown(email);
+  refreshAuthEmailCooldownButtons();
+  const activeEmail = pendingSignupEmail || $("#auth-email").value.trim();
+  if (emailCooldownUntil(activeEmail) > Date.now()) startAuthEmailCooldownTicker();
+}
+
 function setAuthMode(mode) {
   authMode = mode === "signup" ? "signup" : "login";
   const registering = authMode === "signup";
@@ -248,20 +340,20 @@ $("#auth-form").addEventListener("submit", async (event) => {
           await continueToCalendar();
         }
       } else {
-        $("#resend-confirmation").hidden = false;
+        showResendConfirmation(email, true);
         setMessage($("#auth-message"), "Wysłaliśmy link potwierdzający na podany adres e-mail. Kliknij go, a potem wróć na stronę i zaloguj się.", "success");
       }
     } else {
       const { data, error } = await supabase.auth.signInWithPassword({ email, password });
       if (error) {
         const message = /confirm/i.test(error.message) ? "Najpierw potwierdź adres e-mail. Możesz wysłać link ponownie poniżej." : error.message;
-        if (/confirm/i.test(error.message)) $("#resend-confirmation").hidden = false;
+        if (/confirm/i.test(error.message)) showResendConfirmation(email);
         throw new Error(message);
       }
       if (!data.user?.email_confirmed_at) {
         pendingSignupEmail = email;
         await supabase.auth.signOut();
-        $("#resend-confirmation").hidden = false;
+        showResendConfirmation(email);
         throw new Error("Najpierw potwierdź adres e-mail. Możesz wysłać link ponownie poniżej.");
       }
       currentUser = data.user;
@@ -286,8 +378,20 @@ $("#forgot-password").addEventListener("click", async () => {
     return;
   }
   if (!supabase) return setMessage($("#auth-message"), "Reset hasła będzie dostępny po podłączeniu Supabase.", "error");
-  const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: new URL("./", window.location.href).href });
-  setMessage($("#auth-message"), error ? error.message : "Jeśli konto istnieje, wysłaliśmy e-mail z linkiem do zmiany hasła.", error ? "error" : "success");
+  if (isEmailCooldownActive(email)) return;
+  const button = $("#forgot-password");
+  button.disabled = true;
+  button.textContent = "Wysyłam…";
+  try {
+    const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: new URL("./", window.location.href).href });
+    if (error) throw error;
+    startEmailCooldown(email);
+    setMessage($("#auth-message"), "Jeśli konto istnieje, wysłaliśmy e-mail z linkiem do zmiany hasła.", "success");
+  } catch (error) {
+    setMessage($("#auth-message"), error.message || "Nie udało się wysłać e-maila.", "error");
+  } finally {
+    refreshAuthEmailCooldownButtons();
+  }
 });
 
 $("#reset-password-form").addEventListener("submit", async (event) => {
@@ -314,8 +418,19 @@ $("#reset-password-form").addEventListener("submit", async (event) => {
 $("#resend-confirmation").addEventListener("click", async () => {
   const email = pendingSignupEmail || $("#auth-email").value.trim();
   if (!email || !supabase) return setMessage($("#auth-message"), "Wpisz adres e-mail użyty podczas rejestracji.", "error");
-  const { error } = await supabase.auth.resend({ type: "signup", email, options: { emailRedirectTo: new URL("./", window.location.href).href } });
-  setMessage($("#auth-message"), error ? error.message : "Wysłaliśmy nowy link potwierdzający.", error ? "error" : "success");
+  if (isEmailCooldownActive(email)) return;
+  const button = $("#resend-confirmation");
+  button.disabled = true;
+  button.textContent = "Wysyłam…";
+  try {
+    const { error } = await supabase.auth.resend({ type: "signup", email, options: { emailRedirectTo: new URL("./", window.location.href).href } });
+    if (error) throw error;
+    startEmailCooldown(email);
+    setMessage($("#auth-message"), "Wysłaliśmy nowy link potwierdzający.", "success");
+  } catch (error) {
+    refreshAuthEmailCooldownButtons();
+    setMessage($("#auth-message"), error.message || "Nie udało się wysłać linku.", "error");
+  }
 });
 
 $("#profile-edit-form").addEventListener("submit", async (event) => {
