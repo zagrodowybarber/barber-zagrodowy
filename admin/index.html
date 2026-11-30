@@ -8,9 +8,9 @@
   <link rel="icon" type="image/svg+xml" sizes="any" href="../favicon.svg?v=2">
   <link rel="shortcut icon" href="../favicon.svg?v=2">
   <link rel="mask-icon" href="../favicon.svg?v=2" color="#000000">
-  <link rel="stylesheet" href="panel.css?v=19">
+  <link rel="stylesheet" href="panel.css?v=20">
   <script src="../supabase-config.js?v=admin-1"></script>
-  <script src="panel.js?v=28" defer></script>
+  <script src="panel.js?v=29" defer></script>
 </head>
 <body class="auth-pending">
   <div class="admin-auth-loading" id="admin-auth-loading" role="status" aria-live="polite">Sprawdzam zapisane logowanie…</div>
@@ -99,7 +99,7 @@
     <p class="eyebrow">KALENDARZ</p><h2 id="event-modal-title">Dodaj wydarzenie</h2>
     <form id="event-form" class="modal-form">
       <label class="field-label">Rodzaj wpisu<select id="event-type"><option value="visit">Wizyta</option><option value="other">Inne wydarzenie</option></select></label>
-      <div id="visit-fields"><label class="field-label">Imię i nazwisko<input id="event-name" maxlength="90" placeholder="np. Jan Kowalski" required></label><label class="field-label">Telefon<input id="event-phone" type="tel" maxlength="30" autocomplete="tel" placeholder="np. 505 000 000" required></label><fieldset class="field-label service-choice-field" aria-describedby="event-service-help"><legend>Usługi</legend><p class="service-choice-help" id="event-service-help">Możesz zaznaczyć kilka usług.</p><div class="service-choice-list" id="event-services"></div></fieldset></div>
+      <div id="visit-fields"><label class="field-label">Imię i nazwisko<input id="event-name" maxlength="90" placeholder="np. Jan Kowalski" required></label><label class="field-label">Telefon<input id="event-phone" type="tel" maxlength="30" autocomplete="tel" placeholder="np. 505 000 000" required></label><fieldset class="field-label service-choice-field" aria-describedby="event-service-help"><legend>Usługi</legend><p class="service-choice-help" id="event-service-help">Możesz zaznaczyć kilka usług.</p><details class="service-picker" id="event-service-picker"><summary><span class="service-picker-title">Wybierz usługi</span><span class="service-picker-summary" id="event-service-summary">Wybierz co najmniej jedną usługę</span><span class="service-picker-chevron" aria-hidden="true">⌄</span></summary><div class="service-choice-list" id="event-services"></div></details></fieldset></div>
       <div id="other-fields" hidden><label class="field-label">Tytuł wydarzenia<input id="event-title" maxlength="90" placeholder="np. Dzień wolny"></label></div>
       <label class="field-label">Data<input id="event-date" type="date" required></label>
       <div class="time-fields"><div><span class="field-caption">Od</span><div class="time-wheel" data-wheel="event-start"></div><input id="event-start" type="hidden"></div><div class="time-separator">—</div><div><span class="field-caption">Do</span><div class="time-wheel" data-wheel="event-end"></div><input id="event-end" type="hidden"></div></div>
