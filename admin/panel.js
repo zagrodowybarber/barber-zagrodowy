@@ -626,16 +626,39 @@
     });
   }
 
+  function selectedManualServices() {
+    const selectedIds = new Set($(".service-choice.is-selected", $("#event-services")).map((button) => button.dataset.serviceId));
+    return state.services.filter((service) => service.active && selectedIds.has(String(service.id || service.name)));
+  }
+
+  function updateManualServiceSummary() {
+    const selected = selectedManualServices();
+    const count = selected.length;
+    const label = count === 1 ? "1 usługa" : count < 5 ? `${count} usługi` : `${count} usług`;
+    const hasUnknownPrice = selected.some((service) => service.price === null);
+    const total = selected.reduce((sum, service) => sum + Number(service.price || 0), 0);
+    $("#event-service-summary").textContent = count
+      ? `${label} · ${hasUnknownPrice ? "—" : `${total} zł`}`
+      : "Wybierz co najmniej jedną usługę";
+  }
+
   function fillServiceChoices(host) {
     host.replaceChildren();
     const active = state.services.filter((service) => service.active);
+    if (!active.length) {
+      const empty = document.createElement("p");
+      empty.className = "service-choice-empty";
+      empty.textContent = "Brak aktywnych usług.";
+      host.append(empty);
+      updateManualServiceSummary();
+      return;
+    }
     active.forEach((service) => {
-      const label = document.createElement("label");
-      label.className = "service-choice";
-      const input = document.createElement("input");
-      input.type = "checkbox";
-      input.className = "service-choice-input";
-      input.value = service.id || service.name;
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "service-choice";
+      button.dataset.serviceId = String(service.id || service.name);
+      button.setAttribute("aria-pressed", "false");
       const details = document.createElement("span");
       details.className = "service-choice-details";
       const name = document.createElement("strong");
@@ -643,9 +666,19 @@
       const meta = document.createElement("small");
       meta.textContent = `${service.duration} min · ${service.price} zł`;
       details.append(name, meta);
-      label.append(input, details);
-      host.append(label);
+      const check = document.createElement("span");
+      check.className = "service-choice-check";
+      check.setAttribute("aria-hidden", "true");
+      check.textContent = "✓";
+      button.append(details, check);
+      button.addEventListener("click", () => {
+        const selected = button.classList.toggle("is-selected");
+        button.setAttribute("aria-pressed", String(selected));
+        updateManualServiceSummary();
+      });
+      host.append(button);
     });
+    updateManualServiceSummary();
   }
 
   function mountWheel(id, value) {
@@ -708,6 +741,7 @@
     $("#event-date").value = dateKey(date);
     $("#event-error").textContent = "";
     $("#event-type").value = "visit";
+    $("#event-service-picker").open = false;
     fillServiceChoices($("#event-services"));
     $("#visit-fields").hidden = false; $("#other-fields").hidden = true;
     $("#event-name").required = true; $("#event-phone").required = true; $("#event-title").required = false;
@@ -717,36 +751,55 @@
 
   async function submitEvent(formEvent) {
     formEvent.preventDefault();
+    const submitButton = $("#event-form button[type='submit']");
+    if (submitButton.disabled) return;
     const type = $("#event-type").value;
     const name = type === "visit" ? $("#event-name").value.trim() : $("#event-title").value.trim();
-    const serviceIds = type === "visit" ? $(".service-choice-input:checked", $("#event-services")).map((input) => input.value) : [];
+    const serviceIds = type === "visit" ? selectedManualServices().map((service) => String(service.id || service.name)) : [];
     const date = $("#event-date").value, start = $("#event-start").value, end = $("#event-end").value;
-    const error = checkConflict(date, start, end, null, type);
-    if (error) { $("#event-error").textContent = error; return; }
-    if (!name) { $("#event-error").textContent = type === "visit" ? "Wpisz imię i nazwisko klienta." : "Wpisz tytuł wydarzenia."; return; }
-    if (type === "visit" && !serviceIds.length) { $("#event-error").textContent = "Wybierz co najmniej jedną usługę."; return; }
-    let errorMessage = "";
-    if (type === "visit") {
-      const { error: insertError } = await supabase.rpc("admin_create_barber_booking", {
-        p_guest_name: name,
-        p_guest_phone: $("#event-phone").value.trim(),
-        p_booking_date: date,
-        p_booking_time: start,
-        p_duration_minutes: minutesOf(end) - minutesOf(start),
-        p_service_ids: serviceIds
-      });
-      errorMessage = insertError?.message || "";
-    } else {
-      const { error: insertError } = await supabase.from("barber_admin_events").insert({
-        kind: "other", title: name, event_date: date, end_date: date,
-        start_time: start, end_time: end, all_day: false
-      });
-      errorMessage = insertError?.message || "";
+    const errorHost = $("#event-error");
+    errorHost.textContent = "";
+    if (!name) { errorHost.textContent = type === "visit" ? "Wpisz imię i nazwisko klienta." : "Wpisz tytuł wydarzenia."; return; }
+    if (type === "visit" && !serviceIds.length) { errorHost.textContent = "Wybierz co najmniej jedną usługę."; return; }
+
+    submitButton.disabled = true;
+    submitButton.textContent = "Zapisuję…";
+    try {
+      // Refresh appointments, events and active services before validating the chosen slot.
+      await loadRemoteState();
+      const error = checkConflict(date, start, end, null, type);
+      if (error) throw new Error(error);
+      if (type === "visit") {
+        const activeIds = new Set(state.services.filter((service) => service.active).map((service) => String(service.id || service.name)));
+        if (serviceIds.some((id) => !activeIds.has(id))) {
+          throw new Error("Lista usług uległa zmianie. Zamknij formularz i otwórz go ponownie.");
+        }
+        const { error: insertError } = await supabase.rpc("admin_create_barber_booking", {
+          p_guest_name: name,
+          p_guest_phone: $("#event-phone").value.trim(),
+          p_booking_date: date,
+          p_booking_time: start,
+          p_duration_minutes: minutesOf(end) - minutesOf(start),
+          p_service_ids: serviceIds
+        });
+        if (insertError) throw insertError;
+      } else {
+        const { error: insertError } = await supabase.from("barber_admin_events").insert({
+          kind: "other", title: name, event_date: date, end_date: date,
+          start_time: start, end_time: end, all_day: false
+        });
+        if (insertError) throw insertError;
+      }
+      $("#event-modal").close();
+      selectDate(fromKey(date));
+      await loadRemoteState();
+      showToast(type === "visit" ? "Dodano wizytę do wspólnego kalendarza." : "Dodano wydarzenie do wspólnego kalendarza.");
+    } catch (error) {
+      errorHost.textContent = error.message || "Nie udało się dodać wpisu. Spróbuj ponownie.";
+    } finally {
+      submitButton.disabled = false;
+      submitButton.textContent = "Dodaj do kalendarza";
     }
-    if (errorMessage) { $("#event-error").textContent = errorMessage; return; }
-    $("#event-modal").close(); selectDate(fromKey(date));
-    await loadRemoteState();
-    showToast(type === "visit" ? "Dodano wizytę do wspólnego kalendarza." : "Dodano wydarzenie do wspólnego kalendarza.");
   }
 
   async function submitReschedule(formEvent) {
