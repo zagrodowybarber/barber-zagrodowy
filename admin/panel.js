@@ -860,7 +860,7 @@
 
   function renderAll() { renderActivity(); renderCalendar(); if ($("#page-events").classList.contains("active")) renderClosures(); }
 
-  $(".nav-link").forEach((button) => button.addEventListener("click", () => setPage(button.dataset.page)));
+  $$(".nav-link").forEach((button) => button.addEventListener("click", () => setPage(button.dataset.page)));
   $("#customers-refresh").addEventListener("click", loadCustomers);
   $("#month-back").addEventListener("click", () => { hasSelectedCalendarDate = false; renderCalendar(); });
   $("#change-toggle").addEventListener("click", () => {
