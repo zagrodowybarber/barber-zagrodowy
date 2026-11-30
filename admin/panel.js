@@ -33,6 +33,13 @@
     host.classList.toggle("success", success);
   }
 
+  function showLogin(message) {
+    document.body.classList.add("auth-pending");
+    $("#admin-auth-loading").hidden = true;
+    $("#admin-login").hidden = false;
+    if (message) authMessage(message);
+  }
+
   function formatTime(value) { return String(value || "").slice(0, 5); }
 
   function adminEventFromRow(row) {
@@ -107,6 +114,7 @@
 
   async function showAdminApp(user) {
     adminUser = user;
+    $("#admin-auth-loading").hidden = true;
     $("#admin-login").hidden = true;
     document.body.classList.remove("auth-pending");
     try {
@@ -119,9 +127,7 @@
     } catch (error) {
       await supabase.auth.signOut();
       adminUser = null;
-      document.body.classList.add("auth-pending");
-      $("#admin-login").hidden = false;
-      authMessage(error.message || "Nie udało się pobrać danych salonu.");
+      showLogin(error.message || "Nie udało się pobrać danych salonu.");
     }
   }
 
@@ -177,8 +183,7 @@
       $("#admin-signout").addEventListener("click", async () => {
         await supabase.auth.signOut();
         adminUser = null;
-        document.body.classList.add("auth-pending");
-        $("#admin-login").hidden = false;
+        showLogin();
       });
 
       const { data: { session } } = await supabase.auth.getSession();
@@ -188,18 +193,13 @@
           await showAdminApp(session.user);
         } catch (error) {
           await supabase.auth.signOut();
-          document.body.classList.add("auth-pending");
-          $("#admin-login").hidden = false;
-          authMessage(error.message);
+          showLogin(error.message);
         }
       } else {
-        $("#admin-login").hidden = false;
-        document.body.classList.add("auth-pending");
+        showLogin();
       }
     } catch (error) {
-      $("#admin-login").hidden = false;
-      document.body.classList.add("auth-pending");
-      authMessage(error.message || "Nie udało się połączyć z Supabase.");
+      showLogin(error.message || "Nie udało się połączyć z Supabase.");
     }
   }
 
