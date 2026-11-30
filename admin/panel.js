@@ -626,10 +626,26 @@
     });
   }
 
-  function fillServiceOptions(select) {
-    select.replaceChildren();
+  function fillServiceChoices(host) {
+    host.replaceChildren();
     const active = state.services.filter((service) => service.active);
-    active.forEach((service) => { const option = document.createElement("option"); option.value = service.id || service.name; option.textContent = `${service.name} · ${service.duration} min`; select.append(option); });
+    active.forEach((service) => {
+      const label = document.createElement("label");
+      label.className = "service-choice";
+      const input = document.createElement("input");
+      input.type = "checkbox";
+      input.className = "service-choice-input";
+      input.value = service.id || service.name;
+      const details = document.createElement("span");
+      details.className = "service-choice-details";
+      const name = document.createElement("strong");
+      name.textContent = service.name;
+      const meta = document.createElement("small");
+      meta.textContent = `${service.duration} min · ${service.price} zł`;
+      details.append(name, meta);
+      label.append(input, details);
+      host.append(label);
+    });
   }
 
   function mountWheel(id, value) {
@@ -692,7 +708,7 @@
     $("#event-date").value = dateKey(date);
     $("#event-error").textContent = "";
     $("#event-type").value = "visit";
-    fillServiceOptions($("#event-service"));
+    fillServiceChoices($("#event-services"));
     $("#visit-fields").hidden = false; $("#other-fields").hidden = true;
     $("#event-name").required = true; $("#event-phone").required = true; $("#event-title").required = false;
     mountWheel("event-start", "10:00"); mountWheel("event-end", "10:30");
@@ -703,11 +719,12 @@
     formEvent.preventDefault();
     const type = $("#event-type").value;
     const name = type === "visit" ? $("#event-name").value.trim() : $("#event-title").value.trim();
-    const serviceId = type === "visit" ? $("#event-service").value : "";
+    const serviceIds = type === "visit" ? $(".service-choice-input:checked", $("#event-services")).map((input) => input.value) : [];
     const date = $("#event-date").value, start = $("#event-start").value, end = $("#event-end").value;
     const error = checkConflict(date, start, end, null, type);
     if (error) { $("#event-error").textContent = error; return; }
     if (!name) { $("#event-error").textContent = type === "visit" ? "Wpisz imię i nazwisko klienta." : "Wpisz tytuł wydarzenia."; return; }
+    if (type === "visit" && !serviceIds.length) { $("#event-error").textContent = "Wybierz co najmniej jedną usługę."; return; }
     let errorMessage = "";
     if (type === "visit") {
       const { error: insertError } = await supabase.rpc("admin_create_barber_booking", {
@@ -716,7 +733,7 @@
         p_booking_date: date,
         p_booking_time: start,
         p_duration_minutes: minutesOf(end) - minutesOf(start),
-        p_service_ids: [serviceId]
+        p_service_ids: serviceIds
       });
       errorMessage = insertError?.message || "";
     } else {
