@@ -40,6 +40,7 @@
         <button class="nav-link active" data-page="dashboard" aria-label="Aktualizacje"><span class="nav-symbol">▤</span><span class="nav-full">Aktualizacje</span><span class="nav-short">Aktual.</span></button>
         <button class="nav-link" data-page="calendar" aria-label="Kalendarz"><span class="nav-symbol">▣</span><span class="nav-full">Kalendarz</span><span class="nav-short">Kalendarz</span></button>
         <button class="nav-link" data-page="events" aria-label="Wydarzenia"><span class="nav-symbol">◷</span><span class="nav-full">Wydarzenia</span><span class="nav-short">Wydarzenia</span></button>
+        <button class="nav-link" data-page="customers" aria-label="Klienci"><span class="nav-symbol">♙</span><span class="nav-full">Klienci</span><span class="nav-short">Klienci</span></button>
       </nav>
     </aside>
 
@@ -90,6 +91,26 @@
       <section class="page" id="page-events" data-title="Wydarzenia">
         <div class="page-intro events-intro"><div><p class="eyebrow">PLAN SALONU</p><h2>Wydarzenia</h2><p>Dodawaj wizyty oraz zamknięcia salonu.</p></div><div class="events-actions"><button class="outline-button" id="add-visit-events" type="button">＋ Dodaj wizytę</button><button class="primary-button" id="add-day-off" type="button">＋ Dodaj zamknięcie</button></div></div>
         <section class="panel days-off-panel"><div class="panel-heading"><div><p class="eyebrow">ZAPLANOWANE</p><h2>Zamknięcia salonu</h2></div></div><div id="closures-list" class="days-off-list"></div></section>
+      </section>
+
+      <section class="page" id="page-customers" data-title="Klienci">
+        <div class="page-intro customers-intro">
+          <div><h2>Klienci</h2><p>Osoby, które założyły konto na stronie.</p></div>
+        </div>
+        <section class="panel customers-panel">
+          <div class="customers-toolbar">
+            <p class="customers-count" id="customers-count" role="status" aria-live="polite">Pobieram listę klientów…</p>
+            <button class="outline-button" id="customers-refresh" type="button">Odśwież</button>
+          </div>
+          <div class="customers-table-wrap" id="customers-table-wrap">
+            <table class="customers-table">
+              <thead><tr><th scope="col">Imię</th><th scope="col">Nazwisko</th><th scope="col">Numer telefonu</th><th scope="col">E-mail</th></tr></thead>
+              <tbody id="customers-list"></tbody>
+            </table>
+          </div>
+          <p class="customers-empty" id="customers-empty" hidden>Nie ma jeszcze klientów z założonym kontem.</p>
+          <p class="customers-error" id="customers-error" role="alert" hidden>Nie udało się pobrać listy klientów. Spróbuj ponownie.</p>
+        </section>
       </section>
 
     </main>

@@ -26,6 +26,7 @@
 
   let supabase = null;
   let adminUser = null;
+  let customerRows = [];
 
   function authMessage(message, success = false) {
     const host = $("#admin-auth-message");
@@ -282,6 +283,45 @@
     toastTimer = setTimeout(() => toast.classList.remove("visible"), 2400);
   }
 
+  function renderCustomers() {
+    const list = $("#customers-list");
+    const empty = $("#customers-empty");
+    const error = $("#customers-error");
+    const rows = customerRows.map((customer) => {
+      const nameParts = String(customer.full_name || "").trim().split(/\s+/).filter(Boolean);
+      const firstName = nameParts.shift() || "—";
+      const lastName = nameParts.join(" ") || "—";
+      return `<tr><td>${escapeHtml(firstName)}</td><td>${escapeHtml(lastName)}</td><td>${escapeHtml(customer.phone || "—")}</td><td>${escapeHtml(customer.email || "—")}</td></tr>`;
+    });
+    list.innerHTML = rows.join("");
+    $("#customers-count").textContent = `Liczba klientów: ${customerRows.length}`;
+    empty.hidden = customerRows.length > 0;
+    error.hidden = true;
+    $("#customers-table-wrap").hidden = false;
+  }
+
+  async function loadCustomers() {
+    const list = $("#customers-list");
+    const count = $("#customers-count");
+    const empty = $("#customers-empty");
+    const errorMessage = $("#customers-error");
+    count.textContent = "Pobieram listę klientów…";
+    list.innerHTML = "";
+    empty.hidden = true;
+    errorMessage.hidden = true;
+    $("#customers-table-wrap").hidden = false;
+    try {
+      const { data, error } = await supabase.rpc("admin_list_customers");
+      if (error) throw error;
+      customerRows = Array.isArray(data) ? data : [];
+      renderCustomers();
+    } catch (_) {
+      count.textContent = "";
+      $("#customers-table-wrap").hidden = true;
+      errorMessage.hidden = false;
+    }
+  }
+
   function setPage(page) {
     $$(".page").forEach((element) => element.classList.toggle("active", element.id === `page-${page}`));
     $$(".nav-link").forEach((element) => element.classList.toggle("active", element.dataset.page === page));
@@ -291,6 +331,7 @@
     $("#crumb-current").textContent = title.toLocaleUpperCase("pl-PL");
     if (page === "calendar") renderCalendar();
     if (page === "events") renderClosures();
+    if (page === "customers") loadCustomers();
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
@@ -819,7 +860,8 @@
 
   function renderAll() { renderActivity(); renderCalendar(); if ($("#page-events").classList.contains("active")) renderClosures(); }
 
-  $$(".nav-link").forEach((button) => button.addEventListener("click", () => setPage(button.dataset.page)));
+  $(".nav-link").forEach((button) => button.addEventListener("click", () => setPage(button.dataset.page)));
+  $("#customers-refresh").addEventListener("click", loadCustomers);
   $("#month-back").addEventListener("click", () => { hasSelectedCalendarDate = false; renderCalendar(); });
   $("#change-toggle").addEventListener("click", () => {
     const opening = $("#change-actions").hidden;
