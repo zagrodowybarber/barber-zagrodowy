@@ -674,3 +674,15 @@ html,body{overscroll-behavior-y:contain}
 .customers-empty,.customers-error{margin:14px 0 2px;color:#aab5b8;font-size:12px}
 .customers-error{color:#f0a5a5}
 @media(max-width:560px){.customers-toolbar{margin-bottom:10px}.customers-panel{padding:13px 10px}.customers-table{min-width:600px}.customers-table th,.customers-table td{padding:11px 12px;font-size:11px}}
+
+/* Keep every panel tab visible and readable in the phone bottom bar. */
+@media(max-width:820px){
+  .sidebar{z-index:15}
+  .main-nav{display:grid!important;grid-template-columns:repeat(4,minmax(0,1fr))!important;gap:2px!important;width:100%}
+  .main-nav .nav-link{display:flex!important;flex-direction:column;align-items:center;justify-content:center;gap:3px;width:100%;min-width:0;height:60px;padding:4px 1px;overflow:visible;font-size:10px!important;visibility:visible;opacity:1}
+  .main-nav .nav-symbol{display:block!important;line-height:1!important}
+  .main-nav .nav-full{display:none!important}
+  .main-nav .nav-short{display:block!important;width:100%;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.15;font-size:10px!important;visibility:visible;opacity:1}
+  .main-nav .nav-link[data-page="customers"]{grid-column:4!important}
+}
+@media(max-width:360px){.main-nav .nav-link .nav-short{font-size:9px!important}}
