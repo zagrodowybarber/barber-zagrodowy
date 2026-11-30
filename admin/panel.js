@@ -792,8 +792,8 @@
       }
       $("#event-modal").close();
       selectDate(fromKey(date));
-      await loadRemoteState();
       showToast(type === "visit" ? "Dodano wizytę do wspólnego kalendarza." : "Dodano wydarzenie do wspólnego kalendarza.");
+      loadRemoteState().catch(() => showToast("Wpis dodano, ale kalendarz nie odświeżył się. Odśwież panel."));
     } catch (error) {
       errorHost.textContent = error.message || "Nie udało się dodać wpisu. Spróbuj ponownie.";
     } finally {
