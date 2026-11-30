@@ -593,3 +593,6 @@ html,body{overscroll-behavior-y:contain}
 .activity-details{display:grid;gap:2px;min-width:0;overflow-wrap:anywhere}
 .activity-date,.activity-time{display:block;min-width:0}
 @media(max-width:560px){.activity-name-row{grid-template-columns:minmax(0,1fr) auto;gap:6px}.activity-calendar-link{font-size:12px}.activity-open-details{font-size:15px}.activity-date,.activity-time{font-size:15px;line-height:1.35}}
+
+.admin-auth-loading{min-height:100dvh;display:grid;place-items:center;padding:24px;color:#b8c1c4;background:rgba(9,12,13,.35);font-size:14px;text-align:center}
+.admin-auth-loading[hidden]{display:none!important}
