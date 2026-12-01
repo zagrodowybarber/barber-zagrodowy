@@ -507,7 +507,7 @@
     $("#month-back").hidden = !hasSelectedCalendarDate;
     $(".month-panel").hidden = hasSelectedCalendarDate;
     $(".agenda-panel").hidden = !hasSelectedCalendarDate;
-    $("#add-visit-calendar").hidden = !hasSelectedCalendarDate;
+    $("#add-visit-calendar").hidden = false;
     renderMonth(); renderWeek(); renderDayEvents();
   }
 
