@@ -668,7 +668,7 @@
   }
 
   function selectedManualServices() {
-    const selectedIds = new Set($(".service-choice.is-selected", $("#event-services")).map((button) => button.dataset.serviceId));
+    const selectedIds = new Set($$(".service-choice.is-selected", $("#event-services")).map((button) => button.dataset.serviceId));
     return state.services.filter((service) => service.active && selectedIds.has(String(service.id || service.name)));
   }
 
